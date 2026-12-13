@@ -1,5 +1,5 @@
 import type { ConstructionResult } from "./construction";
-import { fmtWon } from "./money";
+import { fmtWon, withVat } from "./money";
 import type { ServiceResult } from "./service";
 import type { ConstructionEstimate, ServiceEstimate } from "./types";
 
@@ -15,12 +15,12 @@ function bidChecks(issues: Issue[], bid: { amount: number; breakEven: number } |
     if (bid.amount < line) issues.push({ level: "참고", target: "투찰액", msg: `기초금액×낙찰하한율 낙찰하한 참고선(${fmtWon(line)}원) 미만 — 예정가격은 개찰 시 확정되므로 참고용` });
   }
   // 입력 실수 방지: 산출 총액(또는 기초금액)의 3배를 넘는 투찰액
-  const ref = total ?? (notice?.basePrice ? Math.round(notice.basePrice * 1.1) : null);
+  const ref = total ?? (notice?.basePrice ? withVat(notice.basePrice) : null);
   if (bid && ref && bid.amount > ref * 3) issues.push({ level: "오류", target: "투찰액", msg: `투찰액 ${fmtWon(bid.amount)}원이 ${total !== null ? "산출 총액" : "기초금액"}(${fmtWon(ref)}원)의 3배를 넘음 — 입력 실수인지 확인` });
   if (total !== null && notice?.budget) {
-    const withVat = notice.budget * 1.1;
-    const diff = (total - withVat) / withVat;
-    if (Math.abs(diff) > 0.2) issues.push({ level: "경고", target: "총액", msg: `산출 총액이 추정가격(부가세 포함 ${fmtWon(Math.round(withVat))}원)과 ${(diff * 100).toFixed(1)}% 차이 — 물량 누락 또는 단가 확인` });
+    const ref2 = withVat(notice.budget);
+    const diff = (total - ref2) / ref2;
+    if (Math.abs(diff) > 0.2) issues.push({ level: "경고", target: "총액", msg: `산출 총액이 추정가격(부가세 포함 ${fmtWon(ref2)}원)과 ${(diff * 100).toFixed(1)}% 차이 — 물량 누락 또는 단가 확인` });
   }
 }
 

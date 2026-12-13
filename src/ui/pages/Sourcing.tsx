@@ -200,7 +200,7 @@ function SourcingRunDialog({ open, onClose }: { open: boolean; onClose: () => vo
   const [ids, setIds] = useState<string[]>([]);
   const [searchId, setSearchId] = useState<string>(db.searches[0]?.id ?? "");
   const sel: TargetSel = by === "manual" ? { by, ids } : by === "saved" ? { by, searchId } : { by };
-  const targets = sourcingTargets(db, sel, today);
+  const targets = sourcingTargets(db, sel, today, now);
   const plan = runSourcing(db, targets, new Date().toISOString());
   const reason = (id: string) => plan.created.includes(id) ? "소싱 프로젝트 생성·구매안 계산" : plan.existing.includes(id) ? "이미 있음 — 최신 제안으로 재계산" : plan.skipped.find((x) => x.id === id)?.reason ?? "";
   const run = () => {

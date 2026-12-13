@@ -1,4 +1,4 @@
-import { breakEvenBid, lineAmount, pct, supplyOf, vatOf } from "./money";
+import { breakEvenBid, lineAmount, MAX_WON, pct, supplyOf, tryWon, vatOf } from "./money";
 import type { ConstructionEstimate, CostLine, RateItem, RateKey } from "./types";
 
 const SRC = "기본값(참고) — 발주처 원가계산 요율로 교체 필요";
@@ -56,8 +56,10 @@ export function calcConstruction(est: ConstructionEstimate): ConstructionResult 
   for (const l of est.lines) {
     const missing = (["qty", "material", "labor", "expense"] as const).filter((f) => l[f] === null || l[f] === undefined);
     if (missing.length) unknownLines.push({ id: l.id, name: l.name, fields: missing.map((f) => FIELD_LABEL[f]) });
-    const amt = (u: number | null) => (l.qty === null || u === null ? null : lineAmount(l.qty, u));
+    let over = false;
+    const amt = (u: number | null) => { if (l.qty === null || u === null) return null; const v = tryWon(() => lineAmount(l.qty!, u)); if (v === null || v > MAX_WON) { over = true; return null; } return v; };
     const m = amt(l.material), lb = amt(l.labor), e = amt(l.expense);
+    if (over) unknownLines.push({ id: l.id, name: l.name, fields: ["금액 범위 초과(1,000조 원)"] });
     if (m !== null) known.material += m;
     if (lb !== null) known.labor += lb;
     if (e !== null) known.expense += e;
@@ -71,6 +73,7 @@ export function calcConstruction(est: ConstructionEstimate): ConstructionResult 
   const r = (k: RateKey) => { const v = est.rates.find((x) => x.key === k)?.rate; return v !== null && v !== undefined && Number.isFinite(v) ? v : 0; };
   const lab = (k: RateKey) => est.rates.find((x) => x.key === k)?.label ?? k;
   const basis = (k: RateKey) => est.rates.find((x) => x.key === k)?.basisLabel ?? "";
+  if (known.material + known.labor + known.expense > MAX_WON) unknownLines.push({ id: "_sum", name: "직접비 합계", fields: ["금액 범위 초과(1,000조 원)"] });
   const M = known.material, L = known.labor, E0 = known.expense;
   const rows: IndirectRow[] = [];
   const add = (key: RateKey, base: number) => {

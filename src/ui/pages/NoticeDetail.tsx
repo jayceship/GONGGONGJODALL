@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { checkEligibility, overall, type Check } from "../../core/eligibility";
+import { attendanceKey, checkEligibility, overall, type Check } from "../../core/eligibility";
 import { extractRequirements } from "../../core/extract";
 import { projectFromNotice } from "../../core/projects";
 import type { Company } from "../../core/types";
@@ -81,10 +81,16 @@ export function NoticeDetail({ id }: { id: string }) {
           </div>
           {n.req.briefing?.mandatory && (
             <div className="toolbar" role="group" aria-label="현장설명 참석 등록" style={{ marginTop: 8 }}>
-              <span className="small">현장설명 참석</span>
+              <span className="small">현장설명 참석 — <b>{attendanceKey(comp)}</b></span>
               {([[undefined, "미등록"], [true, "참석 완료"], [false, "미참석"]] as const).map(([v, l]) => (
-                <label key={l} className="small"><input type="radio" name="brief-att" checked={n.briefingAttended === v} onChange={() => update((d) => { d.notices.find((x) => x.id === n.id)!.briefingAttended = v; })} /> {l}</label>
+                <label key={l} className="small"><input type="radio" name="brief-att" checked={n.briefingAttendance?.[attendanceKey(comp)] === v} onChange={() => update((d) => {
+                  const t = d.notices.find((x) => x.id === n.id)!;
+                  const m = { ...(t.briefingAttendance ?? {}) };
+                  if (v === undefined) delete m[attendanceKey(comp)]; else m[attendanceKey(comp)] = v;
+                  t.briefingAttendance = m;
+                })} /> {l}</label>
               ))}
+              <span className="small muted">판정 대상 기업마다 따로 기록합니다</span>
             </div>
           )}
           <RemedyList n={n} checks={checks} />

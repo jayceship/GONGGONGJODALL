@@ -1,4 +1,4 @@
-import type { Requirements } from "./types";
+import type { Requirements, BriefingNeed } from "./types";
 
 export const REGIONS: [string, string[]][] = [
   ["서울특별시", ["서울"]], ["부산광역시", ["부산"]], ["대구광역시", ["대구"]], ["인천광역시", ["인천"]],
@@ -46,6 +46,25 @@ export interface Extracted {
 }
 
 /** 공고 원문에서 자격·일정·금액을 규칙으로 추출한다. 찾지 못한 항목은 undefined로 남겨 '확인필요'가 되게 한다. */
+/** 현장설명 문장의 참석 조건. 근거가 없으면 unknown(선택으로 추정하지 않음) */
+export function briefingNeed(line: string, hasDate: boolean): BriefingNeed {
+  // 순서: 선택 명시(부정 표현 포함) → 의무 → 미실시 → 판독 불가
+  if (/(필수\s?(사항)?(이|가)?\s?아[니닙님]|의무\s?(사항)?(이|가)?\s?아[니닙님]|무관|선택\s?사항|자율\s?참석|참석\s?여부와\s?관계없|참석\s?(은|는|여부는)?\s?(선택|자율|임의)|참석하지\s?않아도)/.test(line)) return "optional";
+  if (/(의무|필수|참석하지 않은|참석하지 아니한|불참|(참석|참가|참여)\S*\s?(자|업체|업자|사)(에|로)?\s?한(하여|해|함|정)|(참석|참가|참여)한\s?(자|업체|업자)만)/.test(line)) return "required";
+  // '없음' 등은 현장설명이라는 말 바로 뒤(같은 구절)에 있을 때만 미실시로 본다
+  if (!hasDate && /현장\s?설명[^,，(（]*?(없음|미실시|생략|실시하지\s?않|개최하지\s?않)/.test(line)) return "not-held";
+  return "unknown";
+}
+
+/** 공동수급 문장에서 허용·불허 판단. 공동수급·공동도급을 말하는 절(또는 '단독 참가만' 절)만 본다 */
+export function jvStance(line: string): { deny: boolean; allow: boolean } {
+  const clauses = line.split(/(?:하되|이나|지만|다만|[,，;；.。])/).filter((c) => /공동\s?(수급|도급)|단독\s?(참가|입찰)만/.test(c));
+  const scope = clauses.length ? clauses : [line];
+  const deny = scope.some((c) => /(불허|불가|허용하지|허용\s?안|인정하지|인정\s?안|아니함|아니합니다|않음|않습니다|금지|단독\s?(참가|입찰)만)/.test(c));
+  const allow = scope.some((c) => /(허용|가능|인정)/.test(c.replace(/(허용하지|허용\s?안|인정하지|인정\s?안|불가)/g, "")));
+  return { deny, allow };
+}
+
 export function extractRequirements(text: string): Extracted {
   const lines = text.split(/\r?\n|(?<=다\.)\s/).map((l) => l.trim()).filter(Boolean);
   const find = (re: RegExp) => lines.find((l) => re.test(l));
@@ -94,23 +113,20 @@ export function extractRequirements(text: string): Extracted {
   if (brLine) {
     const d = brLine.match(new RegExp(`${DATE}\\s*${TIME}?`));
     const placeM = brLine.match(/\d{1,2}:\d{2}\s*[,，]\s*([^()（]+?)\s*(?:[(（]|$)/);
-    const none = /현장\s?설명[^,，(（]*?(없음|미실시|생략)/.test(brLine) && !d;
-    // 참석 선택을 명시한 부정 표현을 먼저 본다("필수사항이 아닙니다", "자격과 무관")
-    const optional = /(필수\s?(사항)?(이|가)\s?아[니닙님]|의무\s?(사항)?(이|가)\s?아[니닙님]|무관|선택\s?사항|자율\s?참석|참석\s?여부와\s?관계없)/.test(brLine);
-    const mandatory = !optional && !none && /(의무|필수|참석하지 않은|참석하지 아니한|불참|(참석|참가|참여)\S*\s?(자|업체|업자|사)(에|로)?\s?한(하여|해|함|정)|(참석|참가|참여)한\s?(자|업체|업자)만)/.test(brLine);
-    briefing = none
-      ? { mandatory: false, at: null, place: null }
-      : { mandatory, at: d ? toIso(d[1], d[2], d[3], d[4], d[5]) : null, place: placeM ? placeM[1].trim() : null };
-    note("briefing", "현장설명", briefing.at ? `${briefing.at.replace("T", " ")}${briefing.mandatory ? " (참석 의무)" : ""}` : "실시 안 함", brLine);
+    const need = briefingNeed(brLine, !!d);
+    briefing = need === "not-held"
+      ? { mandatory: false, need, at: null, place: null }
+      : { mandatory: need === "required", need, at: d ? toIso(d[1], d[2], d[3], d[4], d[5]) : null, place: placeM ? placeM[1].trim() : null };
+    note("briefing", "현장설명", need === "not-held" ? "실시 안 함" : `${briefing.at ? briefing.at.replace("T", " ") : "일시 미확인"} (${need === "required" ? "참석 의무" : need === "optional" ? "참석 선택" : "참석 조건 미기재"})`, brLine);
   }
 
   // 공동수급
   let jointVenture: Requirements["jointVenture"];
   const jvLine = find(/공동\s?수급|공동\s?도급/);
   if (jvLine) {
-    // 불허를 먼저, 허용은 명시 표현이 있을 때만. 둘 다 없으면 미확인(참조 안내 문장 등)
-    const deny = /(불허|불가|허용하지|허용\s?안|인정하지|인정\s?안|아니함|아니합니다|않음|않습니다|금지|단독\s?(참가|입찰)만)/.test(jvLine);
-    const allow = /(허용|가능|인정|공동이행|분담이행|주계약자)/.test(jvLine);
+    // 공동수급을 주어로 하는 절만 본다("허용하되 중복 참여는 허용하지 않음"의 뒷절은 다른 조건).
+    // 불허를 먼저, 허용은 허용·가능·인정 같은 명시 표현이 있을 때만. 이행방식 이름만 있거나 참조 안내면 미확인
+    const { deny, allow } = jvStance(jvLine);
     const type = jvLine.match(/(공동이행|분담이행|주계약자)/)?.[1] ?? null;
     const maxM = jvLine.match(/(\d+)\s*개사\s*이하/);
     const share = jvLine.match(/지역[가-힣]*\s*(?:지분|참여)[^\d]*(\d+(?:\.\d+)?)\s*%/);

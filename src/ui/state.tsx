@@ -126,6 +126,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("beforeunload", h);
   }, [flush]);
 
+  // 데스크톱 창 닫기: 저장이 끝날 때까지 기다린다. 저장 실패면 한 번은 닫지 않고 알린다(10초 안에 다시 닫으면 그대로 닫음)
+  const closeWarnedAt = useRef(0);
+  useEffect(() => {
+    if (!isDesktop) return;
+    let off: (() => void) | undefined;
+    let alive = true;
+    void import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().onCloseRequested(async (ev) => {
+      if (await flush()) return;
+      if (Date.now() - closeWarnedAt.current < 10_000) return;
+      ev.preventDefault();
+      closeWarnedAt.current = Date.now();
+      setToast({ msg: "저장하지 못한 변경이 있어 창을 닫지 않았습니다. '다시 저장'을 누르거나 백업을 저장하십시오. 10초 안에 다시 닫으면 저장하지 않고 닫습니다.", bad: true });
+    })).then((u) => { if (alive) off = u; else u(); });
+    return () => { alive = false; off?.(); };
+  }, [flush]);
+
   const update = useCallback<Ctx["update"]>((fn, opts) => {
     setDb((cur) => {
       if (!cur) return cur;

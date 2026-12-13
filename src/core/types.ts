@@ -5,12 +5,15 @@ export const KINDS: Kind[] = ["공사", "용역", "물품"];
 export type Verdict = "충족" | "불충족" | "확인필요";
 export type Mode = "demo" | "live";
 
+export type BriefingNeed = "required" | "optional" | "not-held" | "unknown";
+
 export interface Requirements {
   licenses: string[];
   licenseAny?: boolean; // true = 나열된 면허 중 하나만 있으면 됨("또는")
   regionLimit: string | null | undefined; // null=제한 없음(원문 확인), undefined=원문에서 못 찾음
   performance?: { desc: string; minAmount: number | null; years: number | null } | null;
-  briefing?: { mandatory: boolean; at: string | null; place: string | null } | null;
+  /** need: 원문이 말한 참석 조건. unknown = 현장설명 문장은 있으나 의무·선택·미실시를 말하지 않음(판독 불가) */
+  briefing?: { mandatory: boolean; need?: BriefingNeed; at: string | null; place: string | null } | null;
   jointVenture?: { allowed: boolean; type: string | null; maxMembers: number | null; regionShareMin: number | null } | null;
   /** 항목 키 → 원문 근거 문장 */
   evidence: Record<string, string>;
@@ -38,7 +41,10 @@ export interface Notice {
   items?: GoodsItem[];
   starred?: boolean;
   /** 현장설명 참석 여부(사용자 등록). undefined=미등록 */
+  /** @deprecated v1.1 — 기업 구분 없는 참석 등록. 불러올 때 briefingAttendance 로 옮긴다 */
   briefingAttended?: boolean;
+  /** 현장설명 참석 등록(기업별). 키 = 기업 이름(attendanceKey) */
+  briefingAttendance?: Record<string, boolean>;
   memo?: string;
   fetchedAt?: string;
 }

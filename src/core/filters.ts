@@ -3,6 +3,7 @@
  * 값마다 출처를 구분한다: 공고값(API·CSV 필드) / 원문 추출(근거 문장 보관) / 계산(회사·원가·개찰 자료) / 사용자 입력.
  * 원문이나 자료에 없는 값은 null(확인필요)이며 0이나 false로 채우지 않는다.
  */
+import { supplyOf } from "./money";
 import { canonicalRegion } from "./extract";
 import { checkEligibility, overall, type Check } from "./eligibility";
 import { projectSummary } from "./projects";
@@ -43,11 +44,11 @@ export function extractFacts(text: string, title = ""): TextFacts {
   });
   const deposit = f(/입찰\s*보증금/, (_m, line) => {
     // "면제 대상자를 제외하고 5%" 처럼 조건부 면제는 면제로 보지 않는다
-    const p0 = line.match(/(\d+(?:\.\d+)?)\s*%|100분의\s*(\d+)/);
-    if (/면제/.test(line) && !p0 && !/(제외|외에는|아닌)/.test(line)) return 0;
-    if (p0) return Number(p0[1] ?? p0[2]);
-    const p = line.match(/(\d+(?:\.\d+)?)\s*%/);
-    return p ? Number(p[1]) : undefined;
+    const rates = [...line.matchAll(/(\d+(?:\.\d+)?)\s*%|100\s*분의\s*(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1] ?? m[2]));
+    if (/면제/.test(line) && !rates.length && !/(제외|외에는|아닌)/.test(line)) return 0;
+    // 서로 다른 비율이 둘 이상이면 어느 것이 적용되는지 단정하지 않는다(확인필요)
+    if (new Set(rates).size > 1) return undefined;
+    return rates.length ? rates[0] : undefined;
   });
   const delivery = f(/(착공일|착수일|계약일|납품일)\s*(로|으로)?부터\s*\d+\s*일|납품\s*기한[^\n]*?\d+\s*일|공사\s*기간[^\n]*?\d+\s*일/, (_m, line) => {
     const p = line.match(/(\d+)\s*일/);
@@ -119,7 +120,7 @@ export function deriveFacts(n: Notice, ctx: FactsCtx): NoticeFacts {
     competitors: past.length ? { value: Math.round((past.reduce((s, b) => s + (b.bidders ?? 0), 0) / past.length) * 10) / 10, basis: `${n.kind} 과거 개찰 ${past.length}건 평균 참가업체 수` } : null,
     ownCost: sum?.ownCost ?? null,
     profit: sum?.profit ?? null,
-    profitRate: sum && sum.profit !== null && sum.bid ? Math.round((sum.profit / Math.round(sum.bid / 1.1)) * 10000) / 100 : null,
+    profitRate: sum && sum.profit !== null && sum.bid ? Math.round((sum.profit / supplyOf(sum.bid)) * 10000) / 100 : null,
     upfront: sum?.ownCost ?? null,
   };
 }

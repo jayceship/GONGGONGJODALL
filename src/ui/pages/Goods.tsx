@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { allStrategies, evaluateOffers, topPlans, type Plan } from "../../core/goods";
-import { breakEvenBid, fmtWon } from "../../core/money";
+import { breakEvenBid, fmtWon, profitOf, supplyOf } from "../../core/money";
 import { STRATEGY_LABEL, type GoodsSourcing, type Project, type Strategy } from "../../core/types";
 import { Dialog, NumInput, Seg, Term, Won, DelBtn } from "../components";
 import { uid, useApp } from "../state";
@@ -19,12 +19,12 @@ export function GoodsEditor({ project, est, edit }: { project: Project; est: Goo
   const [showOther, setShowOther] = useState(false);
   const plan = plans?.[est.strategy] ?? null;
   const supName = (id: string) => db.suppliers.find((s) => s.id === id)?.name ?? id;
-  const profit = plan?.supply != null && est.bidAmount ? Math.round(est.bidAmount / 1.1) - plan.supply : null;
+  const profit = plan?.supply != null && est.bidAmount ? profitOf(est.bidAmount, plan.supply) : null;
   const unknownCount = plan ? plan.unknown.length : 0;
 
   return (
     <div className="section" style={{ gap: 12 }}>
-      <BidStrip total={plan?.total ?? null} own={plan?.supply ?? null} bid={est.bidAmount} profit={profit} rate={profit !== null && est.bidAmount ? profit / Math.round(est.bidAmount / 1.1) : null}
+      <BidStrip total={plan?.total ?? null} own={plan?.supply ?? null} bid={est.bidAmount} profit={profit} rate={profit !== null && est.bidAmount ? profit / supplyOf(est.bidAmount) : null}
         breakEven={plan?.supply != null ? breakEvenBid(plan.supply) : null} lowerLine={null} incomplete={unknownCount} onBid={(v) => edit((e) => { e.bidAmount = v; })} />
 
       <div className="section">

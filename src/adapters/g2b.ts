@@ -102,6 +102,20 @@ type FetchLike = (url: string) => Promise<{ ok: boolean; status: number; text: (
 
 export type G2bFetchResult = { ok: true; notices: Notice[]; total: number; partial: boolean; url: string } | (Extract<G2bParsed, { ok: false }> & { url?: string });
 
+/** 오류·기록 문자열에서 서비스키(원문·URL 인코딩·이중 인코딩·폼 인코딩)와 키가 든 요청 주소를 지운다 */
+export function redactKey(text: string, key: string): string {
+  let out = text.replace(/https?:\/\/[^\s"'<>]*/gi, (u) => u.replace(/([?&](?:serviceKey|ServiceKey|key)=)[^&#\s]*/gi, "$1***"));
+  const k = key.trim();
+  if (k.length >= 4) {
+    const forms = new Set([k, encodeURIComponent(k), encodeURIComponent(encodeURIComponent(k)), encodeURI(k), k.replace(/ /g, "+"), encodeURIComponent(k).replace(/%20/g, "+")]);
+    for (const f of [...forms].sort((a, b) => b.length - a.length)) out = out.split(f).join("***");
+    // 대소문자 다른 퍼센트 인코딩(%2b / %2B)
+    const lower = encodeURIComponent(k).toLowerCase();
+    if (lower !== encodeURIComponent(k)) out = out.replace(new RegExp(lower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "***");
+  }
+  return out;
+}
+
 export async function fetchG2b(q: G2bQuery, fetchImpl: FetchLike, maxPages = 5): Promise<G2bFetchResult> {
   if (!q.key.trim()) return { ok: false, kind: "nokey", code: "", message: "서비스키 미입력 — 설정에서 입력하거나 CSV 가져오기 사용" };
   const notices: Notice[] = [];
@@ -118,10 +132,10 @@ export async function fetchG2b(q: G2bQuery, fetchImpl: FetchLike, maxPages = 5):
       text = await res.text();
       if (!res.ok && !text.trim().startsWith("<")) return { ok: false, kind: "server", code: String(res.status), message: `HTTP ${res.status}`, url: masked };
     } catch (e) {
-      return { ok: false, kind: "network", code: "", message: `네트워크 오류: ${(e as Error).message}`, url: masked };
+      return { ok: false, kind: "network", code: "", message: redactKey(`네트워크 오류: ${(e as Error)?.message ?? String(e)}`, q.key), url: masked };
     }
     const p = parseG2bResponse(text);
-    if (!p.ok) return { ...p, url: masked };
+    if (!p.ok) return { ...p, message: redactKey(p.message, q.key), url: masked };
     total = p.total;
     notices.push(...p.items.map((o) => g2bItemToNotice(o, q.kind)));
     if (p.items.length < (q.rows ?? 100) || notices.length >= total) break;

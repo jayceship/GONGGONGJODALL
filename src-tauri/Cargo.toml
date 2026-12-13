@@ -1,6 +1,6 @@
 [package]
 name = "bidora"
-version = "1.1.0"
+version = "1.2.0"
 description = "BIDORA 공공조달 검토·원가·사후관리"
 edition = "2021"
 

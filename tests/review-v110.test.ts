@@ -141,8 +141,8 @@ describe("참가 자격", () => {
   it("R14 현장설명 일시가 지나도 참석 완료 등록이면 충족, 미등록이면 확인필요", () => {
     const n = notice("현장설명: 2026-12-10 10:00 (참석 의무)");
     expect(chk(n, company(), "2026-12-14", "briefing").status).toBe("확인필요");
-    expect(chk({ ...n, briefingAttended: true }, company(), "2026-12-14", "briefing").status).toBe("충족");
-    expect(chk({ ...n, briefingAttended: false }, company(), "2026-12-14", "briefing").status).toBe("불충족");
+    expect(chk({ ...n, briefingAttendance: { 가람: true } }, company(), "2026-12-14", "briefing").status).toBe("충족");
+    expect(chk({ ...n, briefingAttendance: { 가람: false } }, company(), "2026-12-14", "briefing").status).toBe("불충족");
   });
   it("R15 공동수급 허용만으로 충족 아님 — 협력사가 필요한 공고는 구성·지분 확인필요", () => {
     const n = notice("면허: 기계설비공사업을 등록한 업체\n공동수급: 공동이행방식 허용, 구성원 3개사 이하, 지역업체 지분 40% 이상");

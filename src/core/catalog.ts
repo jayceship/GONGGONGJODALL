@@ -116,12 +116,13 @@ export type TargetSel = { by: "manual"; ids: string[] } | { by: "starred" } | { 
 export const TARGET_LABEL = { manual: "직접 선택", starred: "관심 공고", eligible: "참가 가능(불충족 제외)", saved: "저장 조건" } as const;
 
 /** 소싱 실행 시점에 대상 공고를 고른다 */
-export function sourcingTargets(db: Db, sel: TargetSel, today: string): Notice[] {
+/** now(YYYY-MM-DDTHH:mm)를 주면 '참가 가능' 판정이 마감 시각까지 비교한다 */
+export function sourcingTargets(db: Db, sel: TargetSel, today: string, now?: string): Notice[] {
   switch (sel.by) {
     case "manual": return db.notices.filter((n) => sel.ids.includes(n.id));
     case "starred": return db.notices.filter((n) => n.starred);
-    case "eligible": return db.notices.filter((n) => overall(checkEligibility(n, db.company, today)) !== "불충족");
-    case "saved": { const s = db.searches.find((x) => x.id === sel.searchId); return s ? matchSaved(db, s, today) : []; }
+    case "eligible": return db.notices.filter((n) => overall(checkEligibility(n, db.company, now ?? today)) !== "불충족");
+    case "saved": { const s = db.searches.find((x) => x.id === sel.searchId); return s ? matchSaved(db, s, today, now) : []; }
   }
 }
 

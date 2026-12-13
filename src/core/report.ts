@@ -1,7 +1,7 @@
 import type { ConstructionResult } from "./construction";
 import type { Check } from "./eligibility";
 import type { Plan } from "./goods";
-import { fmtPct, fmtWon, breakEvenBid } from "./money";
+import { fmtPct, fmtWon, breakEvenBid, profitOf } from "./money";
 import type { ServiceResult } from "./service";
 import type { Issue } from "./validate";
 import type { Company, ConstructionEstimate, GoodsItem, Kind, Mode, Notice, ServiceEstimate } from "./types";
@@ -61,8 +61,7 @@ export function renderReport(x: ReportInput): string {
     if (p) parts.push(`<h2>4. 선택 구매안 — ${esc(p.label)}</h2><table>${row(["공급가 합계", fmtWon(p.supply)], [false, true])}${row(["부가세", fmtWon(p.vat)], [false, true])}${row(["총액", fmtWon(p.total)], [false, true])}${row(["공급처 수", p.supplierCount], [false, true])}${row(["계산 방식", p.method])}</table><ul>${p.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`);
     if (x.top?.length) parts.push(`<h3>상위 ${x.top.length}안</h3><table>${head(["안", "공급가", "공급처", "근거"], [false, true, true, false])}${x.top.map((t) => row([t.label, fmtWon(t.supply), t.supplierCount, t.reasons.join(" / ")], [false, true, true, false])).join("")}</table>`);
     if (p?.supply != null && x.bidAmount) {
-      const supply = Math.round(x.bidAmount / 1.1);
-      parts.push(`<h2>5. 투찰 검토</h2><table>${row(["투찰액(부가세 포함)", fmtWon(x.bidAmount)], [false, true])}${row(["예상 이익(공급가 기준)", fmtWon(supply - p.supply)], [false, true])}${row(["손익분기 투찰액", fmtWon(Math.ceil(p.supply * 1.1))], [false, true])}</table>`);
+      parts.push(`<h2>5. 투찰 검토</h2><table>${row(["투찰액(부가세 포함)", fmtWon(x.bidAmount)], [false, true])}${row(["예상 이익(공급가 기준)", fmtWon(profitOf(x.bidAmount, p.supply))], [false, true])}${row(["손익분기 투찰액", fmtWon(breakEvenBid(p.supply))], [false, true])}</table>`);
     }
   }
   if (x.issues.length) parts.push(`<h2>누락·불일치 점검</h2><table>${head(["수준", "대상", "내용"])}${x.issues.map((i) => row([i.level, i.target, i.msg])).join("")}</table>`);

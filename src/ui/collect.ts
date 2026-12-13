@@ -1,4 +1,4 @@
-import { fetchG2b, splitRange } from "../adapters/g2b";
+import { fetchG2b, splitRange, redactKey } from "../adapters/g2b";
 import { runSavedSearches } from "../core/searches";
 import type { Db, Kind, Notice } from "../core/types";
 import { httpFetch } from "../platform";
@@ -42,7 +42,8 @@ export async function collectOnce(db: Db, kinds: Kind[], days: number, today: st
   let added = 0, alerts = 0;
   const apply = (d: Db) => {
     added = mergeNotices(d, got);
-    d.adapterLog = [...logs, ...d.adapterLog].slice(0, 200);
+    // 기록에 서비스키가 남지 않게 한 번 더 지운다(어댑터가 놓친 경우 대비)
+    d.adapterLog = [...logs.map((l) => ({ ...l, message: redactKey(l.message, db.settings.g2bKey) })), ...d.adapterLog].slice(0, 200);
     const s = runSavedSearches(d, today, nowIso);
     alerts = s.alerts.length;
     Object.assign(d, { notices: s.db.notices, projects: s.db.projects, searches: s.db.searches, alerts: s.db.alerts });

@@ -16,6 +16,7 @@ export async function getBackend(): Promise<Backend> {
   return {
     read: (name) => invoke<string | null>("db_read", { name }),
     write: (name, text) => invoke<void>("db_write", { name, text }),
+    quarantine: (name, mode) => invoke<string>("db_quarantine", { name, mode }),
     location: () => dataDir,
   };
 }

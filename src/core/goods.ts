@@ -1,4 +1,4 @@
-import { fmtWon, lineAmount, pct, supplyOf, vatOf } from "./money";
+import { fmtWon, lineAmount, MAX_WON, pct, supplyOf, tryWon, vatOf } from "./money";
 import { STRATEGY_LABEL, type GoodsItem, type Offer, type Strategy, type Supplier } from "./types";
 
 /** 동일성 비교용 정규화: 전각→반각, 공백 축약, 대문자. 하이픈·기호는 모델 구분자이므로 유지. */
@@ -81,15 +81,32 @@ export function evaluateOffers(item: GoodsItem, offers: Offer[], suppliers: Supp
       continue;
     }
     const unitNet = offer.vatIncluded ? supplyOf(price) : price;
-    const discountRate = Math.max(0, ...(offer.discounts ?? []).filter((d) => buyQty >= d.minQty).map((d) => d.rate));
-    const gross = lineAmount(buyQty, unitNet);
-    const goods = gross - pct(gross, discountRate);
-    const duty = offer.imported ? pct(goods, offer.dutyRate!) + offer.customsFee! : 0;
-    const install = item.needInstall ? lineAmount(item.qty, offer.installFee ?? 0) : 0;
-    candidates.push({ offer, supplier, price, unitNet, buyQty, discountRate, goods, duty, install, cost: goods + duty + install });
+    const c = orderCost(offer, unitNet, buyQty);
+    const install = item.needInstall ? tryWon(() => lineAmount(item.qty, offer.installFee ?? 0)) : 0;
+    if (!c || install === null || c.goods + c.duty + install > MAX_WON) { rejected.push({ offer, supplierName: supplier.name, reasons: ["금액 범위 초과(1,000조 원)"] }); continue; }
+    candidates.push({ offer, supplier, price, unitNet, buyQty, discountRate: c.discountRate, goods: c.goods, duty: c.duty, install, cost: c.goods + c.duty + install });
   }
   candidates.sort((a, b) => a.cost - b.cost || (a.offer.id < b.offer.id ? -1 : 1));
   return { item, candidates, rejected };
+}
+
+/** 한 번 발주(같은 공급처·같은 상품)의 상품·관세 금액. 수량할인·관세는 발주 전체 수량 기준 */
+function orderCost(offer: Offer, unitNet: number, buyQty: number): { discountRate: number; goods: number; duty: number } | null {
+  const discountRate = Math.max(0, ...(offer.discounts ?? []).filter((d) => buyQty >= d.minQty).map((d) => d.rate));
+  const gross = tryWon(() => lineAmount(buyQty, unitNet));
+  if (gross === null) return null;
+  const goods = gross - pct(gross, discountRate);
+  const duty = offer.imported ? pct(goods, offer.dutyRate!) + offer.customsFee! : 0;
+  return { discountRate, goods, duty };
+}
+const orderQty = (offer: Offer, need: number) => { const mult = offer.packMultiple ?? 1; return Math.ceil(Math.max(need, offer.moq ?? 1) / mult) * mult; };
+/** total 을 weights 비율로 정수 배분(합계 보존, 남는 원은 앞 품목부터) */
+function allocate(total: number, weights: number[]): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0) || 1;
+  const base = weights.map((w) => Math.floor((total * w) / sum));
+  let rest = total - base.reduce((a, b) => a + b, 0);
+  for (let i = 0; rest > 0; i = (i + 1) % base.length, rest--) base[i]++;
+  return base;
 }
 
 export interface Pick { itemId: string; offerId: string; supplierId: string; cost: number; leadDays: number | null; qty: number }
@@ -121,15 +138,39 @@ const LIMIT = 20000;
 function buildPlan(evals: Evaluation[], choice: (Candidate | null)[], strategy: Plan["strategy"], method: Plan["method"]): Plan {
   const picks: Pick[] = [];
   const missing: string[] = [];
+  const unknown: string[] = [];
   const subtotals = new Map<string, { s: Supplier; sum: number }>();
+  // 같은 상품을 여러 품목에서 고르면 한 번에 발주한다: 필요 수량 합산 → 최소주문·포장배수 → 수량할인 → 재고 확인
+  const groups = new Map<string, { c: Candidate; idx: number[] }>();
   choice.forEach((c, i) => {
     if (!c) { missing.push(evals[i].item.id); return; }
-    picks.push({ itemId: evals[i].item.id, offerId: c.offer.id, supplierId: c.supplier.id, cost: c.cost, leadDays: c.offer.leadDays, qty: c.buyQty });
-    const cur = subtotals.get(c.supplier.id) ?? { s: c.supplier, sum: 0 };
-    cur.sum += c.cost;
-    subtotals.set(c.supplier.id, cur);
+    const g = groups.get(c.offer.id) ?? { c, idx: [] };
+    g.idx.push(i);
+    groups.set(c.offer.id, g);
   });
-  const unknown: string[] = [];
+  const pickAt = new Map<number, Pick>();
+  for (const { c, idx } of groups.values()) {
+    const needs = idx.map((i) => evals[i].item.qty);
+    const need = needs.reduce((a, b) => a + b, 0);
+    const buy = idx.length === 1 ? c.buyQty : orderQty(c.offer, need);
+    const oc = idx.length === 1 ? { goods: c.goods, duty: c.duty } : orderCost(c.offer, c.unitNet, buy);
+    if (!oc) { unknown.push(`금액 범위 초과: ${c.supplier.name} ${c.offer.model}`); continue; }
+    if (idx.length > 1 && c.offer.stock !== null && buy > c.offer.stock) unknown.push(`재고 초과: ${c.supplier.name} ${c.offer.model} 합계 ${buy} > 재고 ${c.offer.stock}`);
+    const qtys = allocate(buy, needs);
+    const costs = allocate(oc.goods + oc.duty, needs);
+    idx.forEach((i, k) => {
+      const install = evals[i].item.needInstall ? (tryWon(() => lineAmount(evals[i].item.qty, c.offer.installFee ?? 0)) ?? 0) : 0;
+      pickAt.set(i, { itemId: evals[i].item.id, offerId: c.offer.id, supplierId: c.supplier.id, cost: costs[k] + install, leadDays: c.offer.leadDays, qty: qtys[k] });
+    });
+  }
+  [...pickAt.keys()].sort((a, b) => a - b).forEach((i) => {
+    const p = pickAt.get(i)!;
+    picks.push(p);
+    const s = choice[i]!.supplier;
+    const cur = subtotals.get(s.id) ?? { s, sum: 0 };
+    cur.sum += p.cost;
+    subtotals.set(s.id, cur);
+  });
   const shipping = [...subtotals.values()]
     .sort((a, b) => (a.s.id < b.s.id ? -1 : 1))
     .map(({ s, sum }) => {
@@ -141,10 +182,6 @@ function buildPlan(evals: Evaluation[], choice: (Candidate | null)[], strategy: 
     });
   for (const m of missing) unknown.push(`공급처 없음: ${evals.find((e) => e.item.id === m)?.item.name ?? m}`);
   if (!evals.length) unknown.push("품목 미작성 — 구매할 품목이 없음");
-  // 같은 상품을 여러 품목에서 사면 재고를 합산해 다시 확인
-  const byOffer = new Map<string, { qty: number; stock: number | null; label: string }>();
-  choice.forEach((c) => { if (!c) return; const cur = byOffer.get(c.offer.id) ?? { qty: 0, stock: c.offer.stock, label: `${c.supplier.name} ${c.offer.model}` }; cur.qty += c.buyQty; byOffer.set(c.offer.id, cur); });
-  for (const v of byOffer.values()) if (v.stock !== null && v.qty > v.stock) unknown.push(`재고 초과: ${v.label} 합계 ${v.qty} > 재고 ${v.stock}`);
   const goodsCost = picks.reduce((a, p) => a + p.cost, 0);
   const complete = unknown.length === 0;
   const supply = complete ? goodsCost + shipping.reduce((a, s) => a + (s.fee ?? 0), 0) : null;
@@ -216,9 +253,15 @@ export function optimizeEvals(evals: Evaluation[], suppliers: Supplier[], strate
   const all = enumerate(evals);
   let best: Plan;
   if (strategy === "single") {
-    const plans = suppliers.map((s) => {
-      const ch = evals.map((e) => e.candidates.find((c) => c.supplier.id === s.id) ?? null);
-      return buildPlan(evals, ch, strategy, "완전탐색");
+    // 공급처마다 그 업체의 후보 조합을 모두 비교(같은 업체에 같은 상품 제안이 여러 개일 수 있음). 너무 많으면 근사로 표시
+    const plans = suppliers.flatMap((s) => {
+      const lists = evals.map((e) => e.candidates.filter((c) => c.supplier.id === s.id));
+      if (lists.some((l) => !l.length)) return [];
+      const n = lists.reduce((a, l) => a * l.length, 1);
+      if (n > LIMIT) return [buildPlan(evals, lists.map((l) => l[0]), strategy, "근사(탐욕+개선)")];
+      let combos: Candidate[][] = [[]];
+      for (const l of lists) combos = combos.flatMap((pre) => l.map((c) => [...pre, c]));
+      return combos.map((ch) => buildPlan(evals, ch, strategy, "완전탐색"));
     }).filter((p) => p.missing.length === 0 && p.picks.length > 0);
     plans.sort(compare("total-min"));
     best = plans[0] ?? buildPlan(evals, evals.map(() => null), strategy, "완전탐색");

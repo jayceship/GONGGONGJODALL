@@ -1,3 +1,4 @@
+import { profitOf } from "./money";
 import { calcConstruction, defaultConstructionRates } from "./construction";
 import { allStrategies } from "./goods";
 import { newPipeline } from "./pipeline";
@@ -28,7 +29,7 @@ export function projectSummary(p: Project, db: Db): { total: number | null; bid:
   if (p.goods) {
     if (!p.goods.items.length) return { total: null, bid: p.goods.bidAmount, profit: null, complete: false, ownCost: null };
     const plan = allStrategies(p.goods.items, db.offers, db.suppliers, { asOf: p.goods.asOf })[p.goods.strategy];
-    const profit = plan.supply !== null && p.goods.bidAmount ? Math.round(p.goods.bidAmount / 1.1) - plan.supply : null;
+    const profit = plan.supply !== null && p.goods.bidAmount ? profitOf(p.goods.bidAmount, plan.supply) : null;
     return { total: plan.total, bid: p.goods.bidAmount, profit, complete: plan.complete, ownCost: plan.supply };
   }
   return { total: null, bid: null, profit: null, complete: false, ownCost: null };

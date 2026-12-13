@@ -27,7 +27,7 @@ describe("원문 추출", () => {
     expect(x.req.licenses).toEqual(["실내건축공사업"]);
     expect(x.req.regionLimit).toBe("경상북도");
     expect(x.req.performance).toEqual({ desc: "최근 5년 이내 단일 실내건축공사 실적 1억원 이상", minAmount: 100000000, years: 5 });
-    expect(x.req.briefing).toEqual({ mandatory: true, at: "2026-12-17T10:00", place: "한빛초등학교 행정실" });
+    expect(x.req.briefing).toEqual({ mandatory: true, need: "required", at: "2026-12-17T10:00", place: "한빛초등학교 행정실" });
     expect(x.req.jointVenture).toEqual({ allowed: true, type: "공동이행", maxMembers: 3, regionShareMin: 40 });
     expect(x.closeAt).toBe("2026-12-22T10:00");
     expect(x.budget).toBe(230000000);
@@ -85,7 +85,7 @@ describe("자격 판정", () => {
     const by = Object.fromEntries(checkEligibility(notice(), company(), "2026-12-23").map((x) => [x.key, x.status]));
     expect(by.briefing).toBe("확인필요");
     expect(by.deadline).toBe("불충족");
-    expect(checkEligibility({ ...notice(), briefingAttended: false }, company(), "2026-12-23").find((x) => x.key === "briefing")!.status).toBe("불충족");
+    expect(checkEligibility({ ...notice(), briefingAttendance: { [company().name]: false } }, company(), "2026-12-23").find((x) => x.key === "briefing")!.status).toBe("불충족");
   });
   it("실적이 기준 미달이면 불충족, 실적 정보 없으면 확인필요", () => {
     const co = company();

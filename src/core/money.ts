@@ -1,24 +1,82 @@
 /** 금액 규칙을 한 곳에 고정한다. */
 
-/** 부동소수 표현 오차 제거(1.005×100 = 100.49999… → 100.5). 유효숫자 12자리는 1조 원대까지 원 단위 정확 */
-const clean = (x: number) => Number(x.toPrecision(12));
-/** 행 금액: 수량×단가, 원 단위 반올림(0.5 올림) */
-export const lineAmount = (qty: number, unit: number) => Math.round(clean(qty * unit));
+/*
+ * 정확한 십진 계산. 입력 숫자는 사용자가 입력한 십진 값(Number 의 최단 십진 표기)으로 보고,
+ * BigInt 정수로 바꿔 곱셈·나눗셈을 한 뒤 원 단위로 한 번만 반올림·절사한다.
+ * 부동소수 보정(toPrecision 등)을 쓰지 않으므로 금액 크기와 관계없이 원 단위가 정확하다.
+ * 결과가 안전 정수(±9,007조)를 넘으면 RangeError — 호출 측은 '금액 범위 초과'로 표시한다.
+ */
+type Dec = [bigint, number]; // [정수, 소수 자릿수]
+function dec(x: number): Dec {
+  if (!Number.isFinite(x)) throw new RangeError("금액 계산 범위 밖(숫자 아님)");
+  let s = String(x);
+  let neg = false;
+  if (s.startsWith("-")) { neg = true; s = s.slice(1); }
+  let exp = 0;
+  const ei = s.search(/e/i);
+  if (ei >= 0) { exp = Number(s.slice(ei + 1)); s = s.slice(0, ei); }
+  const [ip, fp = ""] = s.split(".");
+  let v = BigInt(ip + fp);
+  let scale = fp.length - exp;
+  if (scale < 0) { v *= 10n ** BigInt(-scale); scale = 0; }
+  return [neg ? -v : v, scale];
+}
+const P10 = (n: number) => 10n ** BigInt(n);
+/** a/b, 0.5 는 올림(+∞ 방향, Math.round 와 같음). b > 0 */
+function roundDiv(a: bigint, b: bigint): bigint {
+  const q = (2n * a + b) / (2n * b);
+  // BigInt 나눗셈은 0 방향 절사 → 음수에서 floor 보정
+  return 2n * a + b < 0n && (2n * a + b) % (2n * b) !== 0n ? q - 1n : q;
+}
+function floorDiv(a: bigint, b: bigint): bigint { const q = a / b; return a < 0n && a % b !== 0n ? q - 1n : q; }
+function ceilDiv(a: bigint, b: bigint): bigint { return -floorDiv(-a, b); }
+function toWon(x: bigint): number {
+  const n = Number(x);
+  if (!Number.isSafeInteger(n)) throw new RangeError("금액 범위 초과");
+  return n;
+}
 
-/** 요율 금액: 기준×요율(%), 원 미만 절사. 부동소수 오차(719.0 → 718.999…) 보정 */
-export const pct = (base: number, ratePct: number) => Math.floor(clean((base * ratePct) / 100) + 1e-9);
+/** 곱의 원 단위 반올림(0.5 올림). 행 금액 = 수량×단가, 용역 = 인원×시간×단가 */
+export function mulRound(...factors: number[]): number {
+  let v = 1n, sc = 0;
+  for (const f of factors) { const [a, s] = dec(f); v *= a; sc += s; }
+  return toWon(roundDiv(v, P10(sc)));
+}
+/** 행 금액: 수량×단가, 원 단위 반올림(0.5 올림) */
+export const lineAmount = (qty: number, unit: number) => mulRound(qty, unit);
+
+/** 요율 금액: 기준×요율(%), 원 미만 절사 */
+export function pct(base: number, ratePct: number): number {
+  const [b, sb] = dec(base);
+  const [r, sr] = dec(ratePct);
+  return toWon(floorDiv(b * r, P10(sb + sr) * 100n));
+}
 
 export const VAT_RATE = 10;
 export const vatOf = (supply: number) => pct(supply, VAT_RATE);
-/** 부가세 포함 금액 → 공급가액 */
-export const supplyOf = (vatIncluded: number) => Math.round(clean((vatIncluded * 10) / 11));
+/** 부가세 포함 금액 → 공급가액 = round(금액 × 10 / 11). 공급가 변환은 반드시 이 함수만 쓴다 */
+export function supplyOf(vatIncluded: number): number {
+  const [v, s] = dec(vatIncluded);
+  return toWon(roundDiv(v * 10n, 11n * P10(s)));
+}
+/** 부가세 별도 금액 → 부가세 포함(공급가 + floor 10%) */
+export const withVat = (supply: number) => supply + vatOf(supply);
+/** 부가세 포함 투찰액 기준 이익 = 공급가 − 실행원가 */
+export const profitOf = (bidVatIncluded: number, ownCost: number) => supplyOf(bidVatIncluded) - ownCost;
 
-/** 손익분기 투찰액: supplyOf(투찰액) − 실행원가 ≥ 0 이 되는 최소 정수 투찰액(이익 계산과 같은 변환을 쓴다) */
+/**
+ * 손익분기 투찰액: profitOf(b, 원가) ≥ 0 인 최소 정수 b.
+ * round(10b/11) ≥ c ⇔ 10b/11 ≥ c − 0.5 ⇔ b ≥ (11c − 5.5)/10, b 정수 ⇒ b = ceil((11c − 5)/10) (정수 원가).
+ */
 export function breakEvenBid(ownCost: number): number {
-  let b = Math.max(0, Math.floor((ownCost * 11) / 10) - 2);
-  while (supplyOf(b) < ownCost) b++;
-  while (b > 0 && supplyOf(b - 1) >= ownCost) b--;
-  return b;
+  const c = BigInt(Math.ceil(ownCost));
+  const b = ceilDiv(11n * c - 5n, 10n);
+  return toWon(b < 0n ? 0n : b);
+}
+
+/** 계산이 범위를 넘으면 null(호출 측이 '금액 범위 초과'로 표시) */
+export function tryWon(f: () => number): number | null {
+  try { return f(); } catch (e) { if (e instanceof RangeError) return null; throw e; }
 }
 
 /** 원 단위 금액 상한(1,000조 원). 이보다 크면 입력 실수로 본다 */

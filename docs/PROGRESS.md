@@ -84,3 +84,30 @@ claude-mem 훅에서 실패 표시가 나와 외부 메모리를 신뢰할 수 �
 - `npx vitest run` 143/143 통과(14파일)
 - `cargo test --release` 3/3 통과(`db_names`, `export_names`, `corrupt_main_is_not_backed_up`)
 - `node scripts/shots.mjs` 콘솔 오류 없음, 투찰액 입력 단언 통과. 1366-04 화면 손검산: 215,000,000/1.1 = 195,454,545, −188,342,167 = +7,112,378(화면과 일치)
+
+## v1.2.0 — 재검토 반영 (2026-12-14)
+
+재검토(`review-package/v1.1.0/gpt-review-v1.1.0.md`, 유료 판매 보류·제한 베타 조건부, 64/100)의 신규 지적 NEW-01~15와 BUG-12·BUG-26 잔여분을 처리했다. 처리표는 `docs/REVIEW-TRIAGE-v1.2.md`에 있다.
+
+### TDD 기록(v1.2)
+
+- 재현 테스트 22건(`tests/review-v120.test.ts`)을 먼저 쓰고 실행했다. **20건 실패(red)를 확인했다.** NEW-05b와 NEW-14는 처음부터 통과했다(NEW-14는 입력이 우연히 맞았을 뿐이라 코드도 고쳤다).
+- Top 5 순서(DB 복구·저장 → 금액 → 자격 → 물품 → 서비스키)로 고치며 영역별 테스트 통과를 확인했다.
+- 구버전 참석 등록 이전 테스트 1건을 추가했다. NEW-08에 "참석은 선택" 등 3개 단언을 추가했다(데모 공고 N-C3가 판독 불가로 나와 발견).
+
+### v1.2 작업 중 원인 수정
+
+| 증상 | 원인 | 수정 |
+|---|---|---|
+| NEW-01 테스트가 복구 후에도 실패 | 테스트가 비교용 DB를 매번 새로 만들어 `createdAt`이 2ms 달랐다 | 비교 문자열을 한 번만 만든다(엔진 문제 아님) |
+| 데모 N-C3 "참석은 선택"이 '참석 조건 미기재' | 선택 표현 정규식이 "참석 선택"만 허용 | "참석은/는/여부는 선택·자율·임의", "참석하지 않아도"를 추가 |
+| `tsc`가 테스트의 `node:fs`를 모름 | `@types/node` 미설치 | 소스 검사 테스트를 Vite `import.meta.glob(?raw)`로 바꿨다(새 패키지 설치 없음) |
+
+### 검증(v1.2)
+
+- `npx tsc --noEmit` 오류 0
+- `npx vitest run` 166/166 통과(15파일)
+- `cargo test --release` 4/4 통과(`db_names`, `export_names`, `recovery_sequence_on_real_files`, `rejects_non_json_and_keeps_unique_quarantine_names`)
+- `node scripts/shots.mjs` 콘솔 오류 없음, 투찰액 입력 단언 통과
+- `npx tauri build` EXIT 0 → `release/BIDORA_1.2.0_x64-setup.exe`, `release/BIDORA.exe`, `SHA256SUMS.txt` 갱신
+- 실행본 손상 복구 실측 통과(README '빌드·실행 결과' 참고). 사용자 데모 DB는 검사 전 백업 후 그대로 되돌렸다

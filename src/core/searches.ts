@@ -4,10 +4,16 @@ import type { AlertItem, Db, Notice, SavedSearch } from "./types";
 import { applyFilters, deriveFacts, emptyFilter } from "./filters";
 
 /** 저장 검색(자연어 + 상세 필터)에 맞는 공고 */
-export function matchSaved(db: Db, s: SavedSearch, today: string): Notice[] {
+/** ISO 시각 → 로컬(한국) "YYYY-MM-DDTHH:mm" (마감 시각 비교용) */
+export function localMinute(iso: string): string {
+  const d = new Date(iso); const p = (x: number) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+export function matchSaved(db: Db, s: SavedSearch, today: string, now?: string): Notice[] {
   const byQuery = s.query.trim() ? applyQuery(db.notices, parseQuery(s.query), today) : db.notices;
   if (!s.filter) return byQuery;
-  const ctx = { company: db.company, today, bidResults: db.bidResults, projects: db.projects, db };
+  const ctx = { company: db.company, today, now, bidResults: db.bidResults, projects: db.projects, db };
   return applyFilters(byQuery.map((n) => deriveFacts(n, ctx)), { ...emptyFilter(), ...s.filter }, db.company).map((x) => x.notice);
 }
 
@@ -16,7 +22,7 @@ export function runSavedSearches(input: Db, today: string, nowIso: string): { db
   const db: Db = structuredClone(input);
   const alerts: AlertItem[] = [];
   for (const s of db.searches) {
-    const hits = matchSaved(db, s, today);
+    const hits = matchSaved(db, s, today, localMinute(nowIso));
     const fresh = hits.filter((n) => !s.lastSeen.includes(n.id));
     for (const n of fresh) {
       if (s.alert) alerts.push({ id: `A-${s.id}-${n.id}-${nowIso}`, at: nowIso, searchId: s.id, noticeId: n.id, text: `[${s.name}] 신규 공고: ${n.title}`, read: false });
