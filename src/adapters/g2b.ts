@@ -19,6 +19,14 @@ export function kstStamp(d: Date) {
   return `${k.getUTCFullYear()}${p(k.getUTCMonth() + 1)}${p(k.getUTCDate())}${p(k.getUTCHours())}${p(k.getUTCMinutes())}`;
 }
 
+/** 조회 기간을 최대 7일 구간으로 나눈다(공공데이터포털 안내: 2026-11-10부터 1회 조회기간 7일 제한) */
+export function splitRange(from: Date, to: Date, maxDays = 7): { from: Date; to: Date }[] {
+  const out: { from: Date; to: Date }[] = [];
+  const step = maxDays * 86400000;
+  for (let a = from.getTime(); a < to.getTime(); a += step) out.push({ from: new Date(a), to: new Date(Math.min(a + step, to.getTime())) });
+  return out.length ? out : [{ from, to }];
+}
+
 export function buildG2bUrl(q: G2bQuery): string {
   const params = new URLSearchParams({
     serviceKey: q.key,
@@ -92,28 +100,32 @@ export function g2bItemToNotice(o: Record<string, unknown>, kind: Kind): Notice 
 
 type FetchLike = (url: string) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
 
-export type G2bFetchResult = { ok: true; notices: Notice[]; total: number; url: string } | (Extract<G2bParsed, { ok: false }> & { url?: string });
+export type G2bFetchResult = { ok: true; notices: Notice[]; total: number; partial: boolean; url: string } | (Extract<G2bParsed, { ok: false }> & { url?: string });
 
 export async function fetchG2b(q: G2bQuery, fetchImpl: FetchLike, maxPages = 5): Promise<G2bFetchResult> {
   if (!q.key.trim()) return { ok: false, kind: "nokey", code: "", message: "서비스키 미입력 — 설정에서 입력하거나 CSV 가져오기 사용" };
   const notices: Notice[] = [];
   let total = 0;
   let url = "";
+  let masked = "";
   for (let page = 1; page <= maxPages; page++) {
     url = buildG2bUrl({ ...q, page });
+    // 화면·기록용 주소는 키 자리에 *** 를 넣어 따로 만든다(인코딩 차이로 키가 남지 않게)
+    masked = buildG2bUrl({ ...q, page, key: "***" });
     let text: string;
     try {
       const res = await fetchImpl(url);
       text = await res.text();
-      if (!res.ok && !text.trim().startsWith("<")) return { ok: false, kind: "server", code: String(res.status), message: `HTTP ${res.status}`, url: url.replace(q.key, "***") };
+      if (!res.ok && !text.trim().startsWith("<")) return { ok: false, kind: "server", code: String(res.status), message: `HTTP ${res.status}`, url: masked };
     } catch (e) {
-      return { ok: false, kind: "network", code: "", message: `네트워크 오류: ${(e as Error).message}`, url: url.replace(q.key, "***") };
+      return { ok: false, kind: "network", code: "", message: `네트워크 오류: ${(e as Error).message}`, url: masked };
     }
     const p = parseG2bResponse(text);
-    if (!p.ok) return { ...p, url: url.replace(encodeURIComponent(q.key), "***") };
+    if (!p.ok) return { ...p, url: masked };
     total = p.total;
     notices.push(...p.items.map((o) => g2bItemToNotice(o, q.kind)));
     if (p.items.length < (q.rows ?? 100) || notices.length >= total) break;
   }
-  return { ok: true, notices, total, url: url.replace(encodeURIComponent(q.key), "***") };
+  // 최대 페이지에서 멈춰 전체 건수보다 적게 받았으면 '부분 수집'으로 알린다
+  return { ok: true, notices, total, partial: notices.length < total, url: masked };
 }

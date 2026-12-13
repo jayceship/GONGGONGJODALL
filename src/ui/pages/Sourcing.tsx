@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { parseCsv } from "../../core/csv";
-import { FILE_KIND_LABEL, TARGET_LABEL, runSourcing, sourcingTargets, syncSupplierFile, type Change, type FileKind, type TargetSel } from "../../core/catalog";
+import { FILE_KIND_LABEL, TARGET_LABEL, runSourcing, sourcingTargets, syncSupplierFile, type Change, type FileKind, type StockScope, type TargetSel } from "../../core/catalog";
 import { checkEligibility, overall } from "../../core/eligibility";
 import { fmtWon } from "../../core/money";
 import type { Offer, QuoteRequest, Supplier } from "../../core/types";
@@ -143,8 +143,10 @@ function SupplierForm({ s }: { s: Supplier }) {
 function SupplierFileDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { db, update, toast, today } = useApp();
   const [kind, setKind] = useState<FileKind>("pricelist");
+  const [scope, setScope] = useState<StockScope>("changed");
+  const [lastFile, setLastFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<null | ReturnType<typeof syncSupplierFile> & { file: string }>(null);
-  const load = async (f: File) => setPreview({ ...syncSupplierFile(db.offers, db.suppliers, parseCsv(await readTextFile(f)), kind, today), file: f.name });
+  const load = async (f: File, sc: StockScope = scope) => { setLastFile(f); setPreview({ ...syncSupplierFile(db.offers, db.suppliers, parseCsv(await readTextFile(f)), kind, today, { stockScope: sc }), file: f.name }); };
   const apply = () => {
     if (!preview) return;
     update((d) => { d.offers = preview.offers; d.suppliers.push(...preview.suppliers); });
@@ -160,9 +162,16 @@ function SupplierFileDialog({ open, onClose }: { open: boolean; onClose: () => v
       <p className="small muted">
         {kind === "pricelist" && "열: 공급처, 제조사, 모델, 규격, 포장단위, 단가, 재고, 납기, 최소주문, 설치비, 증빙, 부가세포함, 확인일. 단가 빈 칸은 미확인으로 남고, 단가는 확인일 기준 가격이력에 쌓입니다."}
         {kind === "catalog" && "열: 공급처, 제조사, 모델, 규격, 포장단위, 증빙(인증). 가격이 없는 상품은 0원이 아니라 '확인필요'로 들어오며 견적 요청 대상이 됩니다."}
-        {kind === "stock" && "열: 공급처, 제조사, 모델, 규격, 포장단위, 재고. 재고만 바꿉니다(가격 열은 무시). 0은 품절, 품절 상품에 재고가 생기면 판매중. 파일에 나온 공급처의 다른 상품은 재고 미확인으로 바뀝니다."}
+        {kind === "stock" && "열: 공급처, 제조사, 모델, 규격, 포장단위, 재고. 재고만 바꿉니다(가격 열은 무시). 0은 품절, 품절 상품에 재고가 생기면 판매중."}
         {" "}동일 상품 판정은 공급처·제조사·모델·규격·포장단위 완전 일치만 — 비슷한 모델은 별도 상품입니다. 공급처 쇼핑몰·ERP 실시간 연동은 미구현(파일만).
       </p>
+      {kind === "stock" && (
+        <div className="toolbar" role="radiogroup" aria-label="재고 파일 범위">
+          <span className="small"><b>재고 파일 범위</b></span>
+          <label className="small"><input type="radio" name="sc" checked={scope === "changed"} onChange={() => { setScope("changed"); if (lastFile) void load(lastFile, "changed"); }} /> 변경된 품목만 — 파일에 없는 상품은 그대로 유지(기본)</label>
+          <label className="small"><input type="radio" name="sc" checked={scope === "full"} onChange={() => { setScope("full"); if (lastFile) void load(lastFile, "full"); }} /> 전체 재고 목록 — 파일에 없는 같은 공급처 상품은 재고 미확인</label>
+        </div>
+      )}
       <label className="btn">CSV 파일 선택<input type="file" accept=".csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = ""; }} /></label>
       {preview && (
         <>
@@ -186,7 +195,7 @@ function SupplierFileDialog({ open, onClose }: { open: boolean; onClose: () => v
 
 /** 소싱 실행: 실행 시점에 대상(직접 선택·관심·참가 가능·저장 조건)을 고른다 */
 function SourcingRunDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { db, update, toast, today, nav } = useApp();
+  const { db, update, toast, today, now, nav } = useApp();
   const [by, setBy] = useState<TargetSel["by"]>("starred");
   const [ids, setIds] = useState<string[]>([]);
   const [searchId, setSearchId] = useState<string>(db.searches[0]?.id ?? "");
@@ -211,7 +220,7 @@ function SourcingRunDialog({ open, onClose }: { open: boolean; onClose: () => vo
       </div>
       {by === "manual" && (
         <div className="dt-wrap" style={{ maxHeight: 180, marginBottom: 8 }}>
-          <table className="dt" style={{ width: "100%" }}><tbody>{goods.map((n) => <tr key={n.id}><td style={{ width: 34 }}><input type="checkbox" checked={ids.includes(n.id)} onChange={() => setIds((v) => (v.includes(n.id) ? v.filter((x) => x !== n.id) : [...v, n.id]))} aria-label={`${n.title} 선택`} /></td><td>{n.title}</td><td style={{ width: 90 }}><V v={overall(checkEligibility(n, db.company, today))} /></td></tr>)}</tbody></table>
+          <table className="dt" style={{ width: "100%" }}><tbody>{goods.map((n) => <tr key={n.id}><td style={{ width: 34 }}><input type="checkbox" checked={ids.includes(n.id)} onChange={() => setIds((v) => (v.includes(n.id) ? v.filter((x) => x !== n.id) : [...v, n.id]))} aria-label={`${n.title} 선택`} /></td><td>{n.title}</td><td style={{ width: 90 }}><V v={overall(checkEligibility(n, db.company, now))} /></td></tr>)}</tbody></table>
         </div>
       )}
       <p className="small muted">물품 공고 중 품목(제조사·모델·규격·포장단위)이 있는 것만 소싱합니다. 동일 상품만 매칭하며 품절이어도 대체 모델로 바꾸지 않습니다. 이미 있는 프로젝트는 새로 만들지 않고 최신 제안으로 다시 계산됩니다.</p>

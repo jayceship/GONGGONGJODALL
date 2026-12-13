@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { fmtWon } from "../../core/money";
+import { breakEvenBid, fmtWon } from "../../core/money";
 import { calcService } from "../../core/service";
 import type { Deliverable, Notice, ServiceEstimate } from "../../core/types";
 import { validateService } from "../../core/validate";
@@ -16,7 +16,7 @@ export function ServiceEditor({ est, notice, edit }: { est: ServiceEstimate; not
   return (
     <div className="section" style={{ gap: 12 }}>
       <BidStrip total={r.total} own={r.ownCost} bid={est.bidAmount} profit={r.bid?.profit ?? null} rate={r.bid?.profitRate ?? null}
-        breakEven={r.ownCost !== null ? Math.ceil(r.ownCost * 1.1 - 1e-6) : null} lowerLine={notice?.basePrice && notice.lowerRate ? Math.ceil((notice.basePrice * notice.lowerRate) / 100) : null}
+        breakEven={r.ownCost !== null ? breakEvenBid(r.ownCost) : null} lowerLine={notice?.basePrice && notice.lowerRate ? Math.ceil((notice.basePrice * notice.lowerRate) / 100) : null}
         incomplete={r.unknown.length} onBid={(v) => edit((e) => { e.bidAmount = v; })} />
       <div className="grid-cost">
         <div className="section">

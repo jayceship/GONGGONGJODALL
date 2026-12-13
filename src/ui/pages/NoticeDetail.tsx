@@ -13,7 +13,7 @@ const TERM_BY_KEY: Record<Check["key"], string> = { licenses: "면허", region: 
 
 /** 자격 근거 페이지: 공고 원문과 판정을 나란히 놓고, 판정 대상 기업을 바꿔 볼 수 있다. */
 export function NoticeDetail({ id }: { id: string }) {
-  const { db, today, nav, update, toast } = useApp();
+  const { db, today, now, nav, update, toast } = useApp();
   const n = db.notices.find((x) => x.id === id);
   const [who, setWho] = useState("self");
   const [focus, setFocus] = useState<string | null>(null);
@@ -23,7 +23,7 @@ export function NoticeDetail({ id }: { id: string }) {
   ], [db.company]);
   if (!n) return <div className="page"><Empty title="공고를 찾을 수 없습니다" action={<button className="btn" onClick={() => nav({ page: "notices" })}>공고 목록으로</button>} /></div>;
   const comp = companies.find((c) => c.id === who)?.c ?? db.company;
-  const checks = checkEligibility(n, comp, today);
+  const checks = checkEligibility(n, comp, now);
   const verdict = overall(checks);
   const x = extractRequirements(n.text);
   const consistency = noticeConsistency(n, x);
@@ -79,6 +79,14 @@ export function NoticeDetail({ id }: { id: string }) {
               </tbody>
             </table>
           </div>
+          {n.req.briefing?.mandatory && (
+            <div className="toolbar" role="group" aria-label="현장설명 참석 등록" style={{ marginTop: 8 }}>
+              <span className="small">현장설명 참석</span>
+              {([[undefined, "미등록"], [true, "참석 완료"], [false, "미참석"]] as const).map(([v, l]) => (
+                <label key={l} className="small"><input type="radio" name="brief-att" checked={n.briefingAttended === v} onChange={() => update((d) => { d.notices.find((x) => x.id === n.id)!.briefingAttended = v; })} /> {l}</label>
+              ))}
+            </div>
+          )}
           <RemedyList n={n} checks={checks} />
           <h2 style={{ marginTop: 6 }}>원문 추출 조건 <span className="small muted">필터에 쓰이는 값과 근거 문장. 빈 값은 확인필요</span></h2>
           <FactTable n={n} />

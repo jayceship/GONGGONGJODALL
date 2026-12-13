@@ -95,7 +95,9 @@ export function extractRequirements(text: string): Extracted {
     const d = brLine.match(new RegExp(`${DATE}\\s*${TIME}?`));
     const placeM = brLine.match(/\d{1,2}:\d{2}\s*[,，]\s*([^()（]+?)\s*(?:[(（]|$)/);
     const none = /현장\s?설명[^,，(（]*?(없음|미실시|생략)/.test(brLine) && !d;
-    const mandatory = /(의무|필수|참석하지 않은|참석하지 아니한|불참)/.test(brLine) && !none;
+    // 참석 선택을 명시한 부정 표현을 먼저 본다("필수사항이 아닙니다", "자격과 무관")
+    const optional = /(필수\s?(사항)?(이|가)\s?아[니닙님]|의무\s?(사항)?(이|가)\s?아[니닙님]|무관|선택\s?사항|자율\s?참석|참석\s?여부와\s?관계없)/.test(brLine);
+    const mandatory = !optional && !none && /(의무|필수|참석하지 않은|참석하지 아니한|불참|(참석|참가|참여)\S*\s?(자|업체|업자|사)(에|로)?\s?한(하여|해|함|정)|(참석|참가|참여)한\s?(자|업체|업자)만)/.test(brLine);
     briefing = none
       ? { mandatory: false, at: null, place: null }
       : { mandatory, at: d ? toIso(d[1], d[2], d[3], d[4], d[5]) : null, place: placeM ? placeM[1].trim() : null };
@@ -106,12 +108,17 @@ export function extractRequirements(text: string): Extracted {
   let jointVenture: Requirements["jointVenture"];
   const jvLine = find(/공동\s?수급|공동\s?도급/);
   if (jvLine) {
-    const allowed = !/(불허|불가|허용하지|않음)/.test(jvLine);
+    // 불허를 먼저, 허용은 명시 표현이 있을 때만. 둘 다 없으면 미확인(참조 안내 문장 등)
+    const deny = /(불허|불가|허용하지|허용\s?안|인정하지|인정\s?안|아니함|아니합니다|않음|않습니다|금지|단독\s?(참가|입찰)만)/.test(jvLine);
+    const allow = /(허용|가능|인정|공동이행|분담이행|주계약자)/.test(jvLine);
     const type = jvLine.match(/(공동이행|분담이행|주계약자)/)?.[1] ?? null;
     const maxM = jvLine.match(/(\d+)\s*개사\s*이하/);
     const share = jvLine.match(/지역[가-힣]*\s*(?:지분|참여)[^\d]*(\d+(?:\.\d+)?)\s*%/);
-    jointVenture = { allowed, type, maxMembers: maxM ? Number(maxM[1]) : null, regionShareMin: share ? Number(share[1]) : null };
-    note("jointVenture", "공동수급", allowed ? `허용${type ? ` (${type})` : ""}` : "불허", jvLine);
+    if (deny || allow) {
+      const allowed = !deny;
+      jointVenture = { allowed, type, maxMembers: maxM ? Number(maxM[1]) : null, regionShareMin: share ? Number(share[1]) : null };
+      note("jointVenture", "공동수급", allowed ? `허용${type ? ` (${type})` : ""}` : "불허", jvLine);
+    } else evidence.jointVenture = jvLine;
   }
 
   // 마감

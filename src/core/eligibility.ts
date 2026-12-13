@@ -13,12 +13,22 @@ export interface Check {
 }
 
 const day = (iso: string) => iso.slice(0, 10);
+/** today 는 "YYYY-MM-DD"(날짜만) 또는 "YYYY-MM-DDTHH:mm"(한국 시각). */
+const hasTime = (s: string) => /T\d{2}:\d{2}/.test(s);
+const minus1 = (d: string) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - 1); return t.toISOString().slice(0, 10); };
+/** 실적 요구 문장에서 공종(…공사, …용역 등) 추출. 일반어 "공사"만 있으면 null */
+function workType(desc: string): string | null {
+  const m = desc.match(/([가-힣]{2,12}(?:공사|용역|제조|납품|설비))/g)?.filter((x) => !/^(단일|동일|유사|최근|해당|관련)/.test(x) && x.length > 2);
+  return m?.length ? m[0].replace(/^(단일|동일|유사)\s*/, "") : null;
+}
 const NO_EVIDENCE = "원문에서 해당 문장을 찾지 못함";
 
-export function checkEligibility(n: Notice, c: Company, today: string): Check[] {
+export function checkEligibility(n: Notice, c: Company, todayOrNow: string): Check[] {
   const ev = n.req.evidence ?? {};
   const out: Check[] = [];
   const jvOk = !!n.req.jointVenture?.allowed;
+  const today = day(todayOrNow);
+  let needsPartner = false;
 
   // 1. 면허
   {
@@ -30,6 +40,7 @@ export function checkEligibility(n: Notice, c: Company, today: string): Check[] 
       const lacking = n.req.licenseAny ? (need.some(has) ? [] : need) : need.filter((nm) => !has(nm));
       const partner = c.jvPartners.find((p) => (n.req.licenseAny ? lacking.some((nm) => p.licenses.includes(nm)) : lacking.every((nm) => p.licenses.includes(nm))));
       const status: Verdict = lacking.length === 0 ? "충족" : jvOk && partner ? "확인필요" : "불충족";
+      if (lacking.length && jvOk && partner) needsPartner = true;
       out.push({
         key: "licenses", label: "면허(업종)", status, requirement: need.join(n.req.licenseAny ? " 또는 " : ", "), evidence: ev.licenses ?? NO_EVIDENCE,
         basis: lacking.length === 0 ? `보유 면허 일치: ${need.join(", ")}` : partner ? `미보유: ${lacking.join(", ")} — 공동수급 협력사 ${partner.name} 보유` : `미보유: ${lacking.join(", ")}`,
@@ -44,13 +55,21 @@ export function checkEligibility(n: Notice, c: Company, today: string): Check[] 
     let status: Verdict, basis: string;
     if (lim === undefined) { status = "확인필요"; basis = `회사 소재지: ${c.region}`; }
     else if (lim === null) { status = "충족"; basis = "지역 제한 없음"; }
-    else if (mine === lim) { status = "충족"; basis = `회사 소재지 ${c.region} ⊂ ${lim}`; }
+    else if (mine === lim) {
+      // "공고일 전일부터" 등 유지기간 조건이 있으면 현재 소재지만으로는 확정하지 않는다
+      const keep = /(전일|이전|부터|계속|이상\s?소재|기준일)/.test(ev.region ?? "");
+      const ref = n.noticeAt ? minus1(day(n.noticeAt)) : null;
+      if (!keep) { status = "충족"; basis = `회사 소재지 ${c.region} ⊂ ${lim}`; }
+      else if (c.regionSince && ref && c.regionSince <= ref) { status = "충족"; basis = `회사 소재지 ${c.region} ⊂ ${lim}, 본점 등기 ${c.regionSince} ≤ 기준일 ${ref}`; }
+      else { status = "확인필요"; basis = `현재 소재지 ${c.region} ⊂ ${lim} — 기준일${ref ? `(${ref})` : ""} 이전부터 유지했는지 미확인${c.regionSince ? ` (등기 ${c.regionSince})` : " (설정 > 회사 정보에 본점 등기일 입력)"}`; }
+    }
     else {
       const partner = c.jvPartners.find((p) => canonicalRegion(p.region) === lim);
       status = jvOk && partner ? "확인필요" : "불충족";
+      if (jvOk && partner) needsPartner = true;
       basis = `회사 소재지 ${c.region} — ${lim} 아님${partner ? ` / 협력사 ${partner.name}(${partner.region})` : ""}`;
     }
-    out.push({ key: "region", label: "지역", status, requirement: lim === undefined ? "원문에서 지역 조건 미확인" : lim ?? "제한 없음", evidence: ev.region ?? NO_EVIDENCE, basis, next: status === "충족" ? "공고일 전일 기준 본점 소재지 유지 여부 확인" : status === "확인필요" ? (lim === undefined ? "원문에서 지역 제한 확인" : "지역업체와 공동수급 검토") : "참가 불가" });
+    out.push({ key: "region", label: "지역", status, requirement: lim === undefined ? "원문에서 지역 조건 미확인" : lim ?? "제한 없음", evidence: ev.region ?? NO_EVIDENCE, basis, next: status === "충족" ? "-" : status === "확인필요" ? (lim === undefined ? "원문에서 지역 제한 확인" : mine === lim ? "법인등기부등본으로 본점 이전 이력 확인" : "지역업체와 공동수급 검토") : "참가 불가" });
   }
   // 3. 실적
   {
@@ -59,13 +78,20 @@ export function checkEligibility(n: Notice, c: Company, today: string): Check[] 
       out.push({ key: "performance", label: "실적", status: p === null ? "충족" : "확인필요", requirement: p === null ? "실적 제한 없음" : "원문에서 실적 조건 미확인", evidence: ev.performance ?? NO_EVIDENCE, basis: `등록 실적 ${c.performance.length}건`, next: p === null ? "-" : "원문에서 실적 조건 확인" });
     } else {
       const from = p.years ? `${Number(today.slice(0, 4)) - p.years}${today.slice(4, 10)}` : "0000";
-      const eligible = c.performance.filter((x) => x.kind === n.kind && x.date >= from);
-      const best = eligible.sort((a, b) => b.amount - a.amount)[0];
-      const status: Verdict = p.minAmount === null ? "확인필요" : best && best.amount >= p.minAmount ? "충족" : "불충족";
+      const inPeriod = c.performance.filter((x) => x.kind === n.kind && x.date >= from && x.date <= today);
+      const wt = workType(p.desc);
+      const same = wt ? inPeriod.filter((x) => `${x.title} ${x.license ?? ""}`.replace(/\s/g, "").includes(wt.replace(/\s/g, ""))) : inPeriod;
+      const best = [...same].sort((a, b) => b.amount - a.amount)[0];
+      const bestAny = [...inPeriod].sort((a, b) => b.amount - a.amount)[0];
+      let status: Verdict;
+      if (p.minAmount === null) status = "확인필요";
+      else if (best && best.amount >= p.minAmount) status = "충족";
+      else if (wt && bestAny && bestAny.amount >= p.minAmount) status = "확인필요"; // 금액은 되지만 동일·유사 공종인지 판단 불가
+      else status = "불충족";
       out.push({
         key: "performance", label: "실적", status, requirement: p.desc, evidence: ev.performance ?? NO_EVIDENCE,
-        basis: best ? `최대 단일 실적: ${best.title} ${fmtWon(best.amount)}원 (${best.date})` : `기간 내 ${n.kind} 실적 없음`,
-        next: status === "충족" ? "실적증명서 발급 준비" : status === "확인필요" ? "실적 기준 금액 확인" : "공동수급으로 실적 보완 가능 여부 검토",
+        basis: best ? `동일 공종${wt ? `(${wt})` : ""} 최대 실적: ${best.title} ${fmtWon(best.amount)}원 (${best.date})` : bestAny ? `${wt ?? ""} 실적 없음 — 다른 공종 최대 ${bestAny.title} ${fmtWon(bestAny.amount)}원` : `기간 내 ${n.kind} 실적 없음`,
+        next: status === "충족" ? "실적증명서 발급 준비" : status === "확인필요" ? (p.minAmount === null ? "실적 기준 금액 확인" : "동일·유사 실적 인정 범위를 공고·발주처에 확인") : "공동수급으로 실적 보완 가능 여부 검토",
       });
     }
   }
@@ -75,16 +101,19 @@ export function checkEligibility(n: Notice, c: Company, today: string): Check[] 
     let status: Verdict, basis: string, next: string;
     if (b === undefined || b === null) { status = b === null ? "충족" : "확인필요"; basis = b === null ? "현장설명 없음" : "원문에서 현장설명 항목 미확인"; next = b === null ? "-" : "원문 확인"; }
     else if (!b.mandatory) { status = "충족"; basis = "참석 의무 없음"; next = "-"; }
-    else if (b.at && day(b.at) < today) { status = "불충족"; basis = `현장설명 일시 경과(${b.at.replace("T", " ")})`; next = "참가 불가"; }
-    else { status = "확인필요"; basis = `참석 의무: ${b.at?.replace("T", " ") ?? "일시 미확인"} ${b.place ?? ""}`.trim(); next = "현장설명 참석 일정 등록"; }
+    else if (n.briefingAttended === true) { status = "충족"; basis = `참석 완료 등록(${b.at?.replace("T", " ") ?? "일시 미확인"})`; next = "참석 확인서 보관"; }
+    else if (n.briefingAttended === false) { status = "불충족"; basis = "미참석으로 등록"; next = "참가 불가"; }
+    else if (b.at && day(b.at) < today) { status = "확인필요"; basis = `현장설명 일시 경과(${b.at.replace("T", " ")}) — 참석 여부 미등록`; next = "참석했으면 '참석 완료'로 등록, 안 했으면 참가 불가"; }
+    else { status = "확인필요"; basis = `참석 의무: ${b.at?.replace("T", " ") ?? "일시 미확인"} ${b.place ?? ""}`.trim(); next = "현장설명 참석 후 '참석 완료' 등록"; }
     out.push({ key: "briefing", label: "현장설명", status, requirement: b ? (b.mandatory ? "참석 의무" : "참석 선택") : "미확인", evidence: ev.briefing ?? NO_EVIDENCE, basis, next });
   }
   // 5. 공동수급
   {
     const j = n.req.jointVenture;
-    const status: Verdict = j === undefined ? "확인필요" : "충족";
+    // 공동수급 '허용'은 공고 조건일 뿐. 다른 항목이 협력사에 기대고 있으면 구성·지분이 정해질 때까지 확인필요
+    const status: Verdict = j === undefined ? (needsPartner ? "확인필요" : "확인필요") : j && j.allowed && needsPartner ? "확인필요" : "충족";
     const desc = !j ? (j === undefined ? "원문에서 공동수급 항목 미확인" : "-") : j.allowed ? `허용 ${j.type ?? ""}${j.maxMembers ? `, ${j.maxMembers}개사 이하` : ""}${j.regionShareMin ? `, 지역업체 ${j.regionShareMin}% 이상` : ""}` : "불허 — 단독 참가";
-    out.push({ key: "jointVenture", label: "공동수급", status, requirement: desc, evidence: ev.jointVenture ?? NO_EVIDENCE, basis: c.jvPartners.length ? `협력사 ${c.jvPartners.length}곳 등록` : "등록 협력사 없음", next: j?.allowed ? "단독 충족 여부와 비교해 구성 결정" : "-" });
+    out.push({ key: "jointVenture", label: "공동수급", status, requirement: desc, evidence: ev.jointVenture ?? NO_EVIDENCE, basis: needsPartner ? `협력사 필요 — 구성원·지분·대표사·협정서 미확정 (등록 협력사 ${c.jvPartners.length}곳)` : j?.allowed ? "단독 참가 가능 — 공동수급 불필요" : j === null || j?.allowed === false ? "단독 참가" : `등록 협력사 ${c.jvPartners.length}곳`, next: needsPartner ? `구성원 수${j?.maxMembers ? `(${j.maxMembers}개사 이하)` : ""}·지역업체 지분${j?.regionShareMin ? `(${j.regionShareMin}% 이상)` : ""}·협정서 마감 확인` : "-" });
   }
   // 6. 기한
   {
@@ -93,8 +122,13 @@ export function checkEligibility(n: Notice, c: Company, today: string): Check[] 
     if (!at) { status = "확인필요"; basis = "마감 일시 미확인"; }
     else {
       const d = Math.round((Date.parse(day(at)) - Date.parse(today)) / 86400000);
-      status = d < 0 ? "불충족" : "충족";
-      basis = d < 0 ? `마감 경과 (${at.replace("T", " ")})` : `D-${d} (${at.replace("T", " ")})`;
+      const atTime = hasTime(at);
+      if (d < 0) { status = "불충족"; basis = `마감 경과 (${at.replace("T", " ")})`; }
+      else if (d > 0) { status = "충족"; basis = `D-${d} (${at.replace("T", " ")})`; }
+      else if (atTime && hasTime(todayOrNow)) {
+        const passed = todayOrNow.slice(0, 16) >= at.slice(0, 16);
+        status = passed ? "불충족" : "충족"; basis = passed ? `마감 시각 경과 (${at.replace("T", " ")})` : `오늘 ${at.slice(11, 16)} 마감`;
+      } else { status = "확인필요"; basis = `오늘 마감${atTime ? ` ${at.slice(11, 16)}` : " (시각 미확인)"} — 현재 시각과 비교 필요`; }
     }
     out.push({ key: "deadline", label: "입찰 마감", status, requirement: at?.replace("T", " ") ?? "미확인", evidence: ev.deadline ?? NO_EVIDENCE, basis, next: status === "충족" ? "전자입찰 서류 준비" : status === "불충족" ? "참가 불가" : "원문에서 마감 일시 확인" });
   }

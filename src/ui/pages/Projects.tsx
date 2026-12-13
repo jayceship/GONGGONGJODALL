@@ -60,7 +60,7 @@ export function ProjectsPage() {
 }
 
 export function ProjectDetail({ id, tab }: { id: string; tab?: string }) {
-  const { db, nav, update, toast, mode, today } = useApp();
+  const { db, nav, update, toast, mode, now } = useApp();
   const p = db.projects.find((x) => x.id === id);
   const [t, setT] = useState(tab ?? "cost");
   if (!p) return <div className="page"><Empty title="프로젝트를 찾을 수 없습니다" action={<button className="btn" onClick={() => nav({ page: "projects" })}>목록으로</button>} /></div>;
@@ -69,7 +69,7 @@ export function ProjectDetail({ id, tab }: { id: string; tab?: string }) {
   const rs = reviewState(p);
 
   const buildReport = () => {
-    const checks = notice ? checkEligibility(notice, db.company, today) : [];
+    const checks = notice ? checkEligibility(notice, db.company, now) : [];
     const base = { title: p.title, kind: p.kind, mode, notice, company: db.company, checks, generatedAt: nowStamp() };
     if (p.construction) { const r = calcConstruction(p.construction); return renderReport({ ...base, construction: p.construction, result: r, issues: validateConstruction(p.construction, r, notice) }); }
     if (p.service) { const r = calcService(p.service); return renderReport({ ...base, service: p.service, serviceResult: r, issues: validateService(p.service, r, notice) }); }

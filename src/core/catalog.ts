@@ -20,7 +20,10 @@ const COLS: Record<string, string[]> = {
 const key = (supplierId: string, o: { maker: string; model: string; spec: string; packUnit: string }) => [supplierId, norm(o.maker), norm(o.model), norm(o.spec), norm(o.packUnit)].join("|");
 const intOrNull = (s: string | undefined) => { if (s === undefined || !s.trim()) return null; const v = Number(s.replace(/,/g, "")); return Number.isFinite(v) && v >= 0 ? v : null; };
 
-export function syncSupplierFile(offersIn: Offer[], suppliersIn: Supplier[], rows: string[][], kind: FileKind, today: string) {
+/** 재고 파일 범위: changed=변경 품목만(파일에 없는 상품은 유지, 기본), full=전체 재고 목록(파일에 없는 상품은 재고 미확인) */
+export type StockScope = "changed" | "full";
+export function syncSupplierFile(offersIn: Offer[], suppliersIn: Supplier[], rows: string[][], kind: FileKind, today: string, opts: { stockScope?: StockScope } = {}) {
+  const stockScope = opts.stockScope ?? "changed";
   const offers: Offer[] = structuredClone(offersIn);
   const suppliers: Supplier[] = [];
   const changes: Change[] = [];
@@ -53,6 +56,10 @@ export function syncSupplierFile(offersIn: Offer[], suppliersIn: Supplier[], row
     const price = kind === "stock" ? undefined : num(g("price"));
     const date = g("checked")?.slice(0, 10) || today;
     let o = byKey.get(k);
+    if (!o && kind !== "stock") {
+      const lack = ([["제조사", ident.maker], ["규격", ident.spec], ["포장단위", ident.packUnit]] as const).filter(([, v]) => !v).map(([n]) => n);
+      if (lack.length) { errors.push(`${i + 2}행: ${label} — ${lack.join("·")} 없음(동일 상품 판정 불가, 등록하지 않음)`); return; }
+    }
     if (!o) {
       if (kind === "stock") { errors.push(`${i + 2}행: 등록되지 않은 상품 ${label}(재고 동기화는 기존 상품만, 가격표·카탈로그로 먼저 등록)`); return; }
       o = {
@@ -80,12 +87,19 @@ export function syncSupplierFile(offersIn: Offer[], suppliersIn: Supplier[], row
     if (kind !== "stock") {
       const lead = intOrNull(g("lead")); if (g("lead") !== undefined && lead !== o.leadDays) { o.leadDays = lead; changes.push({ kind: "정보변경", label, after: `납기 ${lead ?? "미확인"}일` }); }
       const docs = g("docs"); if (docs !== undefined) o.docs = docs.split(/[;,/]/).map((x) => x.trim()).filter(Boolean);
+      // 금액에 영향을 주는 거래조건도 파일 값으로 갱신하고 변경으로 보여준다
+      const terms: string[] = [];
+      const moq = intOrNull(g("moq"));
+      if (g("moq") !== undefined && moq !== (o.moq ?? null)) { terms.push(`최소주문 ${o.moq ?? "미확인"}→${moq ?? "미확인"}`); o.moq = moq; }
+      if (g("install") !== undefined) { const inst = g("install") ? num(g("install")) : null; if (inst !== (o.installFee ?? null)) { terms.push(`설치비 ${o.installFee ?? "미확인"}→${inst ?? "미확인"}`); o.installFee = inst; } }
+      if (g("vat") !== undefined) { const v = /^(y|예|포함|1)/i.test(g("vat") ?? ""); if (v !== o.vatIncluded) { terms.push(`부가세 ${o.vatIncluded ? "포함" : "별도"}→${v ? "포함" : "별도"}`); o.vatIncluded = v; } }
+      if (terms.length) changes.push({ kind: "정보변경", label, after: terms.join(", ") });
     }
     o.status = o.stock === 0 ? "품절" : o.unitPrice === null ? "확인필요" : o.stock === null && kind === "stock" ? "확인필요" : "판매중";
     o.checkedAt = date;
   });
-  // 재고 동기화: 파일에 나온 공급처의 다른 상품은 재고를 알 수 없게 됨
-  if (kind === "stock") {
+  // 전체 재고 목록일 때만: 파일에 나온 공급처의 다른 상품은 재고를 알 수 없게 됨
+  if (kind === "stock" && stockScope === "full") {
     for (const o of offers) {
       const seen = seenBySupplier.get(o.supplierId);
       if (!seen || seen.has(key(o.supplierId, o))) continue;

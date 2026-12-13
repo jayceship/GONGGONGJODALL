@@ -79,7 +79,7 @@ describe("공급처 파일 가져오기·재고 동기화", () => {
     const d = base();
     d.offers[0].stock = 0; d.offers[0].status = "품절";
     const rows = [["공급처", "제조사", "모델", "규격", "포장단위", "재고"], ["알파", "가람제지", "GR-A4-80", "A4 80g 500매", "1박스", "120"]];
-    const r = syncSupplierFile(d.offers, d.suppliers, rows, "stock", "2026-12-14");
+    const r = syncSupplierFile(d.offers, d.suppliers, rows, "stock", "2026-12-14", { stockScope: "full" });
     expect(r.offers.find((o) => o.id === "o1")).toMatchObject({ stock: 120, status: "판매중" });
     expect(r.offers.find((o) => o.id === "o2")).toMatchObject({ stock: null, status: "확인필요" });
     expect(r.changes.map((c) => c.kind)).toEqual(expect.arrayContaining(["재입고", "재고 미확인"]));

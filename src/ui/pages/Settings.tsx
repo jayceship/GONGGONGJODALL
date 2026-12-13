@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { migrate } from "../../store/db";
+import { backupText, migrate } from "../../store/db";
 import { fileName } from "../../store/persist";
 import { KINDS, type Company, type Kind } from "../../core/types";
 import { exportText, isDesktop, openPath, readTextFile } from "../../platform";
@@ -12,11 +12,12 @@ export function SettingsPage() {
   const [confirm, setConfirm] = useState<null | "reset" | "live">(null);
   const ed = (fn: (c: Company) => void) => update((d) => fn(d.company));
   const c = db.company;
-  const backup = async () => toast(`백업 저장 — ${await exportText(`BIDORA_${mode}_백업_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(db, null, 1), "application/json")}`);
+  const backup = async () => toast(`백업 저장 — ${await exportText(`BIDORA_${mode}_백업_${new Date().toISOString().slice(0, 10)}.json`, backupText(db), "application/json")}` + " (서비스키는 백업에서 제외)");
   const restore = async (f: File) => {
     try {
       const d = migrate(JSON.parse(await readTextFile(f)));
       if (d.mode !== mode) { toast(`이 백업은 ${d.mode === "demo" ? "시연" : "실데이터"} 모드 파일입니다. 해당 모드로 전환한 뒤 복원하십시오.`, true); return; }
+      if (!d.settings.g2bKey) d.settings.g2bKey = db.settings.g2bKey; // 백업에는 키가 없으므로 현재 키 유지
       replaceDb(d); toast("백업을 복원했습니다(되돌리기 가능).");
     } catch (e) { toast(`복원 실패: ${(e as Error).message}`, true); }
   };
@@ -42,7 +43,8 @@ export function SettingsPage() {
           <div className="grid2">
             <label className="field">회사명<input className="in" value={c.name} onChange={(e) => ed((x) => { x.name = e.target.value; })} /></label>
             <label className="field">사업자번호<input className="in" value={c.bizNo ?? ""} onChange={(e) => ed((x) => { x.bizNo = e.target.value; })} /></label>
-            <label className="field" style={{ gridColumn: "1 / 3" }}>본점 소재지(시·도부터)<input className="in" value={c.region} onChange={(e) => ed((x) => { x.region = e.target.value; })} placeholder="예: 경상북도 구미시" /></label>
+            <label className="field">본점 소재지(시·도부터)<input className="in" value={c.region} onChange={(e) => ed((x) => { x.region = e.target.value; })} placeholder="예: 경상북도 구미시" /></label>
+            <label className="field" title="법인등기부상 현 본점 소재지로 등기한 날. '공고일 전일부터 소재' 조건 판정에 씀. 비우면 확인필요">현 본점 등기일<input className="in" type="date" value={c.regionSince ?? ""} onChange={(e) => ed((x) => { x.regionSince = e.target.value || null; })} /></label>
           </div>
         </div>
         <div className="section">

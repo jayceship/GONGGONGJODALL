@@ -37,6 +37,8 @@ export interface Notice {
   text: string; // 공고 원문(붙여넣기/첨부 텍스트)
   items?: GoodsItem[];
   starred?: boolean;
+  /** 현장설명 참석 여부(사용자 등록). undefined=미등록 */
+  briefingAttended?: boolean;
   memo?: string;
   fetchedAt?: string;
 }
@@ -45,6 +47,8 @@ export interface Company {
   name: string;
   bizNo?: string;
   region: string; // 예: 경상북도 구미시
+  /** 현 본점 소재지 등기일(YYYY-MM-DD). 지역 유지기간 조건 판정용, 없으면 확인필요 */
+  regionSince?: string | null;
   licenses: { name: string; regNo?: string; validUntil?: string | null }[];
   performance: { title: string; amount: number; date: string; kind: Kind; license?: string }[];
   jvPartners: { name: string; region: string; licenses: string[] }[];

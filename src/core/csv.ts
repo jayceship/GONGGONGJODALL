@@ -23,11 +23,13 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c !== ""));
 }
 
-/** CSV 생성. 엑셀 한글 깨짐 방지 BOM, 수식 주입 방지('=+-@' 시작 값 앞에 '). */
+/** CSV 생성. 엑셀 한글 깨짐 방지 BOM.
+ *  수식 주입 방지: 숫자 타입은 그대로, 문자열은 앞쪽 공백·제어문자를 건너뛴 첫 글자가 = + - @ 이거나
+ *  탭·CR 로 시작하면 앞에 ' 를 붙여 텍스트로 둔다(외부 공고 문자열은 모두 문자열 타입으로 넘긴다). */
 export function toCsv(rows: (string | number | null | undefined)[][]): string {
   const cell = (v: string | number | null | undefined) => {
     let t = v === null || v === undefined ? "" : String(v);
-    if (/^[=+\-@]/.test(t) && !/^-?\d/.test(t)) t = "'" + t;
+    if (typeof v === "string" && (/^[\t\r]/.test(t) || /^[\s\u0000-\u001f]*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/.test(t))) t = "'" + t;
     return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
   return "﻿" + rows.map((r) => r.map(cell).join(",")).join("\r\n");

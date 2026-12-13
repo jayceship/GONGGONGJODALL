@@ -14,6 +14,9 @@ function bidChecks(issues: Issue[], bid: { amount: number; breakEven: number } |
     const line = Math.ceil((notice.basePrice * notice.lowerRate) / 100);
     if (bid.amount < line) issues.push({ level: "참고", target: "투찰액", msg: `기초금액×낙찰하한율 낙찰하한 참고선(${fmtWon(line)}원) 미만 — 예정가격은 개찰 시 확정되므로 참고용` });
   }
+  // 입력 실수 방지: 산출 총액(또는 기초금액)의 3배를 넘는 투찰액
+  const ref = total ?? (notice?.basePrice ? Math.round(notice.basePrice * 1.1) : null);
+  if (bid && ref && bid.amount > ref * 3) issues.push({ level: "오류", target: "투찰액", msg: `투찰액 ${fmtWon(bid.amount)}원이 ${total !== null ? "산출 총액" : "기초금액"}(${fmtWon(ref)}원)의 3배를 넘음 — 입력 실수인지 확인` });
   if (total !== null && notice?.budget) {
     const withVat = notice.budget * 1.1;
     const diff = (total - withVat) / withVat;
@@ -23,6 +26,8 @@ function bidChecks(issues: Issue[], bid: { amount: number; breakEven: number } |
 
 export function validateConstruction(est: ConstructionEstimate, r: ConstructionResult, notice: NoticeAmounts): Issue[] {
   const issues: Issue[] = [];
+  if (r.empty) issues.push({ level: "오류", target: "물량내역", msg: "물량내역 미작성 — 0원이 아니라 산출 불가" });
+  for (const m of r.missingRates) issues.push({ level: "오류", target: m, msg: "요율 미입력 — 0%로 계산하지 않음. 요율 표에서 입력(적용 제외면 0 입력)" });
   for (const u of r.unknownLines) issues.push({ level: "오류", target: u.name || "(이름 없음)", msg: `${u.fields.join("·")} 미확인 — 합계 산출 불가` });
   const names = new Map<string, number>();
   for (const l of est.lines) {

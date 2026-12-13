@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { calcConstruction, defaultConstructionRates } from "../../core/construction";
-import { fmtPct, fmtWon } from "../../core/money";
+import { breakEvenBid, fmtPct, fmtWon } from "../../core/money";
 import type { ConstructionEstimate, Notice } from "../../core/types";
 import { validateConstruction } from "../../core/validate";
 import { NumInput, Term, Won, DelBtn } from "../components";
@@ -17,7 +17,7 @@ export function ConstructionEditor({ est, notice, edit }: { est: ConstructionEst
     <div className="section" style={{ gap: 12 }}>
       <BidStrip
         total={r.total} own={r.ownCost} bid={est.bidAmount} profit={r.bid?.profit ?? null} rate={r.bid?.profitRate ?? null}
-        breakEven={r.ownCost !== null ? Math.ceil(r.ownCost * 1.1 - 1e-6) : null} lowerLine={lowerLine} incomplete={r.unknownLines.length}
+        breakEven={r.ownCost !== null ? breakEvenBid(r.ownCost) : null} lowerLine={lowerLine} incomplete={r.unknownLines.length + r.missingRates.length + (r.empty ? 1 : 0)}
         onBid={(v) => edit((e) => { e.bidAmount = v; })}
       />
       <div className="grid-cost">
@@ -103,5 +103,5 @@ export function BidStrip(p: { total: number | null; own: number | null; bid: num
   );
 }
 function NumInputBid({ value, onChange }: { value: number | null; onChange: (v: number | null) => void }) {
-  return <span id="bid-in" style={{ display: "block" }}><NumInput value={value} onChange={onChange} placeholder="입력" ariaLabel="투찰액" /></span>;
+  return <span id="bid-in" style={{ display: "block" }}><NumInput value={value} onChange={onChange} placeholder="입력" ariaLabel="투찰액" integer /></span>;
 }

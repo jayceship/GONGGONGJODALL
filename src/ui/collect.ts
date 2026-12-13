@@ -1,4 +1,4 @@
-import { fetchG2b } from "../adapters/g2b";
+import { fetchG2b, splitRange } from "../adapters/g2b";
 import { runSavedSearches } from "../core/searches";
 import type { Db, Kind, Notice } from "../core/types";
 import { httpFetch } from "../platform";
@@ -23,11 +23,20 @@ export async function collectOnce(db: Db, kinds: Kind[], days: number, today: st
   const logs: Db["adapterLog"] = [];
   const got: Notice[] = [];
   let ok = true;
+  const ranges = splitRange(from, to);
+  let stop = false;
   for (const kind of kinds) {
-    const r = await fetchG2b({ key: db.settings.g2bKey, kind, from, to }, httpFetch);
-    const at = new Date().toISOString();
-    if (r.ok) { got.push(...r.notices); logs.push({ at, adapter: ADAPTER_ID[kind], ok: true, message: `${kind} ${r.notices.length}건 수신 (전체 ${r.total})` }); }
-    else { ok = false; logs.push({ at, adapter: ADAPTER_ID[kind], ok: false, message: `${kind} 실패 [${r.kind}${r.code ? " " + r.code : ""}] ${r.message}` }); if (r.kind === "nokey") break; }
+    if (stop) break;
+    for (const rg of ranges) {
+      const r = await fetchG2b({ key: db.settings.g2bKey, kind, from: rg.from, to: rg.to }, httpFetch);
+      const at = new Date().toISOString();
+      const span = ranges.length > 1 ? ` ${rg.from.toISOString().slice(5, 10)}~${rg.to.toISOString().slice(5, 10)}` : "";
+      if (r.ok) {
+        got.push(...r.notices);
+        if (r.partial) ok = false;
+        logs.push({ at, adapter: ADAPTER_ID[kind], ok: !r.partial, message: r.partial ? `${kind}${span} 부분 수집: 전체 ${r.total}건 중 ${r.notices.length}건만 받음(미수집 ${r.total - r.notices.length}건)` : `${kind}${span} ${r.notices.length}건 수신 (전체 ${r.total})` });
+      } else { ok = false; logs.push({ at, adapter: ADAPTER_ID[kind], ok: false, message: `${kind}${span} 실패 [${r.kind}${r.code ? " " + r.code : ""}] ${r.message}` }); if (r.kind === "nokey" || r.kind === "auth") { stop = true; break; } }
+    }
   }
   const nowIso = new Date().toISOString();
   let added = 0, alerts = 0;

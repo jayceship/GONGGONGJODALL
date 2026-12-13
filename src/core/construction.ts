@@ -1,4 +1,4 @@
-import { lineAmount, pct, supplyOf, vatOf } from "./money";
+import { breakEvenBid, lineAmount, pct, supplyOf, vatOf } from "./money";
 import type { ConstructionEstimate, CostLine, RateItem, RateKey } from "./types";
 
 const SRC = "기본값(참고) — 발주처 원가계산 요율로 교체 필요";
@@ -25,6 +25,10 @@ export interface BidCalc { amount: number; supply: number; profit: number; profi
 
 export interface ConstructionResult {
   complete: boolean;
+  /** 비어 있거나 숫자가 아닌 필수 요율 이름(하나라도 있으면 산출 불가) */
+  missingRates: string[];
+  /** 물량내역이 비어 있음(미작성) */
+  empty: boolean;
   unknownLines: UnknownLine[];
   /** 확인된 행만 합산(참고용) */
   known: { material: number; labor: number; expense: number };
@@ -60,7 +64,11 @@ export function calcConstruction(est: ConstructionEstimate): ConstructionResult 
     lineAmounts[l.id] = { material: m, labor: lb, expense: e, sum: m === null || lb === null || e === null ? null : m + lb + e };
   }
 
-  const r = (k: RateKey) => est.rates.find((x) => x.key === k)?.rate ?? 0;
+  // 요율이 없거나 숫자가 아니면 0%로 계산하지 않고 산출 불가로 둔다(명시적 0%는 허용)
+  const REQUIRED = defaultConstructionRates();
+  const missingRates = REQUIRED.filter((d) => { const x = est.rates.find((y) => y.key === d.key); return !x || x.rate === null || x.rate === undefined || !Number.isFinite(x.rate); }).map((d) => d.label);
+  const empty = est.lines.length === 0 || est.lines.every((l) => !l.name.trim() && l.qty === null && l.material === null && l.labor === null && l.expense === null);
+  const r = (k: RateKey) => { const v = est.rates.find((x) => x.key === k)?.rate; return v !== null && v !== undefined && Number.isFinite(v) ? v : 0; };
   const lab = (k: RateKey) => est.rates.find((x) => x.key === k)?.label ?? k;
   const basis = (k: RateKey) => est.rates.find((x) => x.key === k)?.basisLabel ?? "";
   const M = known.material, L = known.labor, E0 = known.expense;
@@ -85,7 +93,7 @@ export function calcConstruction(est: ConstructionEstimate): ConstructionResult 
   const G = add("overhead", N);
   const P = add("profit", LT + ET + G);
 
-  const complete = unknownLines.length === 0;
+  const complete = unknownLines.length === 0 && missingRates.length === 0 && !empty;
   const supply = complete ? N + G + P : null;
   const vat = supply === null ? null : vatOf(supply);
   const ownCost = complete ? N + G : null;
@@ -93,11 +101,13 @@ export function calcConstruction(est: ConstructionEstimate): ConstructionResult 
   if (ownCost !== null && est.bidAmount !== null && est.bidAmount > 0) {
     const s = supplyOf(est.bidAmount);
     const profit = s - ownCost;
-    bid = { amount: est.bidAmount, supply: s, profit, profitRate: Math.round((profit / s) * 1e6) / 1e6, breakEven: Math.ceil(ownCost * 1.1 - 1e-6) };
+    bid = { amount: est.bidAmount, supply: s, profit, profitRate: Math.round((profit / s) * 1e6) / 1e6, breakEven: breakEvenBid(ownCost) };
   }
 
   return {
     complete,
+    missingRates,
+    empty,
     unknownLines,
     known,
     direct: { material: M, labor: L, expense: E0 },

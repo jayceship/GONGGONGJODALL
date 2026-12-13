@@ -58,7 +58,10 @@ describe("자격 판정", () => {
   it("6항목을 판정하고 근거를 붙인다", () => {
     const c = checkEligibility(notice(), company(), "2026-12-14");
     const by = Object.fromEntries(c.map((x) => [x.key, x.status]));
-    expect(by).toEqual({ licenses: "충족", region: "충족", performance: "충족", briefing: "확인필요", jointVenture: "충족", deadline: "충족" });
+    // 지역: 원문에 "공고일 전일부터" 유지 조건 → 본점 등기일이 없으면 확인필요(v1.1)
+    expect(by).toEqual({ licenses: "충족", region: "확인필요", performance: "충족", briefing: "확인필요", jointVenture: "충족", deadline: "충족" });
+    const withSince = Object.fromEntries(checkEligibility({ ...notice(), noticeAt: "2026-12-01" }, { ...company(), regionSince: "2015-03-02" }, "2026-12-14").map((x) => [x.key, x.status]));
+    expect(withSince.region).toBe("충족");
     expect(c.find((x) => x.key === "region")!.evidence).toContain("경상북도");
     expect(c.find((x) => x.key === "region")!.basis).toContain("경상북도 구미시");
   });
@@ -78,10 +81,11 @@ describe("자격 판정", () => {
     expect(c.status).toBe("확인필요");
     expect(c.basis).toContain("공동수급");
   });
-  it("현장설명 일시가 지나면 불충족, 마감 지나면 불충족", () => {
+  it("현장설명 일시가 지나면 참석 여부 미등록은 확인필요·미참석 등록은 불충족, 마감 지나면 불충족", () => {
     const by = Object.fromEntries(checkEligibility(notice(), company(), "2026-12-23").map((x) => [x.key, x.status]));
-    expect(by.briefing).toBe("불충족");
+    expect(by.briefing).toBe("확인필요");
     expect(by.deadline).toBe("불충족");
+    expect(checkEligibility({ ...notice(), briefingAttended: false }, company(), "2026-12-23").find((x) => x.key === "briefing")!.status).toBe("불충족");
   });
   it("실적이 기준 미달이면 불충족, 실적 정보 없으면 확인필요", () => {
     const co = company();

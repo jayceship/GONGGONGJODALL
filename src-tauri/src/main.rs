@@ -5,7 +5,18 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
+
+/// 여러 창의 저장 요청을 한 줄로 세운다(같은 파일 동시 쓰기 방지)
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// .bak 으로 옮겨도 되는 정상 본인지(JSON 파싱 가능) — 손상본이 정상 백업을 덮지 않게
+fn is_json_file(p: &Path) -> bool {
+    fs::read_to_string(p).ok().map_or(false, |t| serde_json::from_str::<serde_json::Value>(&t).is_ok())
+}
 
 fn valid_db_name(name: &str) -> bool {
     !name.is_empty()
@@ -30,7 +41,9 @@ fn export_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 /// 원자적 쓰기: 같은 폴더의 임시 파일에 쓰고 flush 후 교체
 fn atomic_write(target: &Path, text: &str) -> Result<(), String> {
-    let tmp = target.with_extension("tmp");
+    // 요청마다 고유한 임시 파일(창 여러 개가 같은 tmp 를 쓰지 않게)
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = target.with_extension(format!("{}-{}.tmp", std::process::id(), seq));
     {
         let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
         f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
@@ -64,10 +77,14 @@ fn db_write(app: AppHandle, name: String, text: String) -> Result<(), String> {
     if !valid_db_name(&name) || name.ends_with(".bak") {
         return Err(format!("허용되지 않는 파일 이름: {name}"));
     }
+    if serde_json::from_str::<serde_json::Value>(&text).is_err() {
+        return Err("저장할 내용이 올바른 JSON 이 아닙니다".into());
+    }
+    let _guard = WRITE_LOCK.lock().map_err(|_| "저장 잠금 오류".to_string())?;
     let dir = data_path(&app)?;
     let p = dir.join(&name);
-    if p.exists() {
-        // 직전 본을 .bak 으로 보관(손상 시 복구용)
+    if p.exists() && is_json_file(&p) {
+        // 직전 정상 본만 .bak 으로 보관(손상본은 백업을 덮지 않음)
         fs::copy(&p, dir.join(format!("{name}.bak"))).map_err(|e| e.to_string())?;
     }
     atomic_write(&p, &text)
@@ -143,6 +160,23 @@ mod tests {
         assert!(!valid_db_name("a\\b.json"));
         assert!(!valid_db_name("x.txt"));
     }
+    #[test]
+    fn corrupt_main_is_not_backed_up() {
+        let d = std::env::temp_dir().join(format!("bidora-test-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let good = d.join("g.json");
+        let bad = d.join("b.json");
+        fs::write(&good, "{\"mode\":\"live\"}").unwrap();
+        fs::write(&bad, "{bad").unwrap();
+        assert!(is_json_file(&good));
+        assert!(!is_json_file(&bad));
+        assert!(valid_db_name("bidora-live-corrupt-20261214T0400.json"));
+        let t = d.join("t.json");
+        atomic_write(&t, "{}").unwrap();
+        assert_eq!(fs::read_to_string(&t).unwrap(), "{}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn export_names() {
         assert_eq!(safe_file_name("a/b:c.csv"), "a_b_c.csv");

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { allStrategies, evaluateOffers, topPlans, type Plan } from "../../core/goods";
-import { fmtWon } from "../../core/money";
+import { breakEvenBid, fmtWon } from "../../core/money";
 import { STRATEGY_LABEL, type GoodsSourcing, type Project, type Strategy } from "../../core/types";
 import { Dialog, NumInput, Seg, Term, Won, DelBtn } from "../components";
 import { uid, useApp } from "../state";
@@ -25,7 +25,7 @@ export function GoodsEditor({ project, est, edit }: { project: Project; est: Goo
   return (
     <div className="section" style={{ gap: 12 }}>
       <BidStrip total={plan?.total ?? null} own={plan?.supply ?? null} bid={est.bidAmount} profit={profit} rate={profit !== null && est.bidAmount ? profit / Math.round(est.bidAmount / 1.1) : null}
-        breakEven={plan?.supply != null ? Math.ceil(plan.supply * 1.1) : null} lowerLine={null} incomplete={unknownCount} onBid={(v) => edit((e) => { e.bidAmount = v; })} />
+        breakEven={plan?.supply != null ? breakEvenBid(plan.supply) : null} lowerLine={null} incomplete={unknownCount} onBid={(v) => edit((e) => { e.bidAmount = v; })} />
 
       <div className="section">
         <div className="section-head">

@@ -1,4 +1,4 @@
-import { lineAmount, pct, supplyOf, vatOf } from "./money";
+import { breakEvenBid, lineAmount, pct, supplyOf, vatOf } from "./money";
 import type { BidCalc } from "./construction";
 import type { ServiceEstimate } from "./types";
 
@@ -42,6 +42,8 @@ export function calcService(est: ServiceEstimate): ServiceResult {
     if (amt !== null) expense += amt;
   }
 
+  // 인력·경비가 하나도 없으면 0원이 아니라 미작성
+  if (!est.staff.length && !est.expenses.length) unknown.push("내역 미작성: 투입 인력과 경비가 없음");
   const overhead = pct(labor, est.overheadRate);
   const techFee = pct(labor + overhead, est.techFeeRate);
   const complete = unknown.length === 0;
@@ -52,7 +54,7 @@ export function calcService(est: ServiceEstimate): ServiceResult {
   if (ownCost !== null && est.bidAmount !== null && est.bidAmount > 0) {
     const s = supplyOf(est.bidAmount);
     const profit = s - ownCost;
-    bid = { amount: est.bidAmount, supply: s, profit, profitRate: Math.round((profit / s) * 1e6) / 1e6, breakEven: Math.ceil(ownCost * 1.1 - 1e-6) };
+    bid = { amount: est.bidAmount, supply: s, profit, profitRate: Math.round((profit / s) * 1e6) / 1e6, breakEven: breakEvenBid(ownCost) };
   }
   return { complete, unknown, staffAmounts, expenseAmounts, labor, overhead, techFee, expense, totalHours, supply, vat, total: supply === null || vat === null ? null : supply + vat, ownCost, bid };
 }

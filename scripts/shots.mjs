@@ -26,7 +26,18 @@ for (const [w, h] of [[1366, 768], [1920, 1080]]) {
   await shot("02-notice-evidence");
   await page.locator("button", { hasText: "원가 검토 열기" }).first().click();
   await shot("03-construction-cost");
-  await page.locator(".strip input").first().fill("215000000");
+  // 실제 사용자처럼: 클릭(포커스 시 전체 선택) → 키보드 입력. 기존 값 뒤에 붙으면 실패
+  const bidIn = page.locator(".strip input").first();
+  await bidIn.click();
+  await page.keyboard.type("215000000");
+  await bidIn.blur();
+  const shown = await bidIn.inputValue();
+  if (shown.replace(/,/g, "") !== "215000000") throw new Error(`투찰액 입력이 기존 값에 덧붙음: ${shown}`);
+  await bidIn.click();
+  await page.keyboard.type("215000000");
+  await bidIn.blur();
+  const again = await bidIn.inputValue();
+  if (again.replace(/,/g, "") !== "215000000") throw new Error(`두 번째 입력이 덧붙음: ${again}`);
   await shot("04-construction-bid-changed");
   await page.locator("[role=tab]", { hasText: "검토 보고서" }).click();
   await shot("05-report");

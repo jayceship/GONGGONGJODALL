@@ -268,3 +268,4 @@ kbd.bad { border-color: var(--bad); color: var(--bad); }
 .remedy .rh { display: flex; gap: 8px; align-items: center; }
 .remedy ol { margin: 4px 0 0 18px; padding: 0; font-size: 12px; line-height: 1.6; }
 .gsearch { min-width: 320px; }
+.saved.bad { color: var(--bad, #b42318); font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }

@@ -1,7 +1,7 @@
 import type { ConstructionResult } from "./construction";
 import type { Check } from "./eligibility";
 import type { Plan } from "./goods";
-import { fmtPct, fmtWon } from "./money";
+import { fmtPct, fmtWon, breakEvenBid } from "./money";
 import type { ServiceResult } from "./service";
 import type { Issue } from "./validate";
 import type { Company, ConstructionEstimate, GoodsItem, Kind, Mode, Notice, ServiceEstimate } from "./types";
@@ -78,6 +78,6 @@ th{background:#eef2f8}.n{text-align:right;font-variant-numeric:tabular-nums}.not
 
 function bidSection(ownCost: number | null, bid: { amount: number; supply: number; profit: number; profitRate: number; breakEven: number } | null) {
   if (ownCost === null) return `<h2>5. 투찰 검토</h2><p>미확인 원가가 있어 이익을 산출하지 않았습니다.</p>`;
-  if (!bid) return `<h2>5. 투찰 검토</h2><table>${row(["실행원가(이윤·부가세 제외)", fmtWon(ownCost)], [false, true])}${row(["손익분기 투찰액(부가세 포함)", fmtWon(Math.ceil(ownCost * 1.1))], [false, true])}</table><p>투찰액 미입력</p>`;
+  if (!bid) return `<h2>5. 투찰 검토</h2><table>${row(["실행원가(이윤·부가세 제외)", fmtWon(ownCost)], [false, true])}${row(["손익분기 투찰액(부가세 포함)", fmtWon(breakEvenBid(ownCost))], [false, true])}</table><p>투찰액 미입력</p>`;
   return `<h2>5. 투찰 검토</h2><table>${row(["투찰액(부가세 포함)", fmtWon(bid.amount)], [false, true])}${row(["투찰 공급가액", fmtWon(bid.supply)], [false, true])}${row(["실행원가(이윤·부가세 제외)", fmtWon(ownCost)], [false, true])}${row(["예상 이익", fmtWon(bid.profit)], [false, true])}${row(["이익률(공급가 대비)", fmtPct(bid.profitRate)], [false, true])}${row(["손익분기 투찰액", fmtWon(bid.breakEven)], [false, true])}</table>`;
 }

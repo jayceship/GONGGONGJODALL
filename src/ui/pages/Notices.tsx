@@ -16,7 +16,7 @@ import { uid, useApp } from "../state";
 const SRC_LABEL: Record<string, string> = { demo: "시연", g2b: "나라장터 API", csv: "CSV", text: "원문 분석", manual: "수동" };
 
 export function NoticesPage({ query }: { query: string }) {
-  const { db, today, update, nav, toast, user } = useApp();
+  const { db, today, now, update, nav, toast, user } = useApp();
   const fKey = `bidora-filter-${db.mode}-${user.id}`;
   const [f, setF] = useState<NoticeFilter>(() => { try { return { ...emptyFilter(), ...JSON.parse(localStorage.getItem(fKey) ?? "{}") }; } catch { return emptyFilter(); } });
   useEffect(() => { try { setF({ ...emptyFilter(), ...JSON.parse(localStorage.getItem(fKey) ?? "{}") }); } catch { setF(emptyFilter()); } }, [fKey]);
@@ -29,12 +29,12 @@ export function NoticesPage({ query }: { query: string }) {
   const [sel, setSel] = useState<string | null>(db.notices[0]?.id ?? null);
   const [addOpen, setAddOpen] = useState(false);
 
-  const verdicts = useMemo(() => Object.fromEntries(db.notices.map((n) => [n.id, overall(checkEligibility(n, db.company, today))])), [db.notices, db.company, today]);
+  const verdicts = useMemo(() => Object.fromEntries(db.notices.map((n) => [n.id, overall(checkEligibility(n, db.company, now))])), [db.notices, db.company, now]);
   const q = useMemo(() => parseQuery(query), [query]);
   const facts = useMemo(() => {
-    const ctx = { company: db.company, today, bidResults: db.bidResults, projects: db.projects, db };
+    const ctx = { company: db.company, today, now, bidResults: db.bidResults, projects: db.projects, db };
     return db.notices.map((n) => deriveFacts(n, ctx));
-  }, [db, today]);
+  }, [db, today, now]);
   const filtered = useMemo(() => applyFilters(facts, f, db.company), [facts, f, db.company]);
   const fmeta = useMemo(() => Object.fromEntries(filtered.map((x) => [x.notice.id, x])), [filtered]);
   const rows = useMemo(() => {
@@ -133,8 +133,8 @@ export function NoticesPage({ query }: { query: string }) {
 }
 
 function NoticeBrief({ n, onOpen, onProject }: { n: Notice; onOpen: () => void; onProject: () => void }) {
-  const { db, today, update } = useApp();
-  const checks = checkEligibility(n, db.company, today);
+  const { db, today, now, update } = useApp();
+  const checks = checkEligibility(n, db.company, now);
   const proj = db.projects.find((p) => p.noticeId === n.id);
   return (
     <>

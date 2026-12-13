@@ -32,8 +32,8 @@ export function Won({ n, unknown = "미확인", signed }: { n: number | null | u
 }
 
 /** 금액·수량 입력. 빈 값 = 미확인(null), 음수·문자는 거부하고 이전 값 유지 */
-export function NumInput({ value, onChange, placeholder = "미확인", className = "", ariaLabel, allowNull = true, step, quiet }: {
-  value: number | null; onChange: (v: number | null) => void; placeholder?: string; className?: string; ariaLabel: string; allowNull?: boolean; step?: string; /** 빈 값이 정상인 칸(경고색 없음) */ quiet?: boolean;
+export function NumInput({ value, onChange, placeholder = "미확인", className = "", ariaLabel, allowNull = true, step, quiet, integer }: {
+  value: number | null; onChange: (v: number | null) => void; placeholder?: string; className?: string; ariaLabel: string; allowNull?: boolean; step?: string; /** 빈 값이 정상인 칸(경고색 없음) */ quiet?: boolean; /** 원 단위 금액(소수 불가) */ integer?: boolean;
 }) {
   const [text, setText] = useState(value === null ? "" : String(value));
   const [err, setErr] = useState<string | null>(null);
@@ -50,16 +50,14 @@ export function NumInput({ value, onChange, placeholder = "미확인", className
       title={err ?? undefined}
       data-step={step}
       onFocus={(e) => {
+        // 값을 바꾸지 않고 전체 선택만 한다(포커스 때 값을 바꾸면 선택이 풀려 새 입력이 기존 숫자 뒤에 붙는다).
+        // 쉼표가 있는 표시값도 그대로 편집 가능(parseAmount 가 쉼표를 지움)
         focused.current = true;
-        const raw = value === null ? "" : String(value);
-        const el = e.currentTarget;
-        el.value = raw;
-        setText(raw);
-        requestAnimationFrame(() => { if (document.activeElement === el) el.select(); });
+        e.currentTarget.select();
       }}
       onChange={(e) => {
         setText(e.target.value);
-        const r = parseAmount(e.target.value);
+        const r = parseAmount(e.target.value, integer);
         if (!r.ok) { setErr(r.error); return; }
         if (r.value === null && !allowNull) { setErr("값 필요"); return; }
         setErr(null);

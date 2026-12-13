@@ -42,7 +42,10 @@ export function extractFacts(text: string, title = ""): TextFacts {
     return AWARD.find((a) => rest.replace(/\s/g, "").includes(a)) ?? (rest.trim() || undefined);
   });
   const deposit = f(/입찰\s*보증금/, (_m, line) => {
-    if (/면제/.test(line)) return 0;
+    // "면제 대상자를 제외하고 5%" 처럼 조건부 면제는 면제로 보지 않는다
+    const p0 = line.match(/(\d+(?:\.\d+)?)\s*%|100분의\s*(\d+)/);
+    if (/면제/.test(line) && !p0 && !/(제외|외에는|아닌)/.test(line)) return 0;
+    if (p0) return Number(p0[1] ?? p0[2]);
     const p = line.match(/(\d+(?:\.\d+)?)\s*%/);
     return p ? Number(p[1]) : undefined;
   });
@@ -52,7 +55,7 @@ export function extractFacts(text: string, title = ""): TextFacts {
   });
   const rebidLine = lineOf(all, /재공고|유찰/);
   const codes = [...all.matchAll(/세부\s*품명\s*(?:번호)?\s*[:：]?\s*(\d{8,10})/g)].map((m) => m[1]);
-  const direct = f(/직접\s*생산/, (_m, line) => !/(불요|면제|해당\s?없음|제외)/.test(line));
+  const direct = f(/직접\s*생산/, (_m, line) => !/(불요|면제|해당\s?없음|제외|않아도|아니하여도|필요\s?없|요구하지\s?않)/.test(line));
   const maker = f(/제조\s*(업체|사|업자)\s*(에|로|으로)?\s*(한함|한정|제한)/, () => true);
   const certs = CERTS.filter(([, re]) => re.test(all)).map(([n]) => n);
   const certLine = certs.length ? lineOf(all, CERTS.find(([n]) => n === certs[0])![1]) : "";
@@ -74,7 +77,7 @@ export function extractFacts(text: string, title = ""): TextFacts {
 
 export const PLATFORM_OF: Record<string, string> = { g2b: "나라장터", csv: "CSV 가져오기", demo: "시연", manual: "수동 입력", text: "원문 붙여넣기", d2b: "국방전자조달" };
 
-export interface FactsCtx { company: Company; today: string; bidResults: BidResult[]; projects: Project[]; db?: Db }
+export interface FactsCtx { company: Company; today: string; /** 있으면 마감 시각까지 비교 */ now?: string; bidResults: BidResult[]; projects: Project[]; db?: Db }
 
 export interface NoticeFacts extends TextFacts {
   notice: Notice;
@@ -95,7 +98,7 @@ export interface NoticeFacts extends TextFacts {
 }
 
 export function deriveFacts(n: Notice, ctx: FactsCtx): NoticeFacts {
-  const checks = checkEligibility(n, ctx.company, ctx.today);
+  const checks = checkEligibility(n, ctx.company, ctx.now ?? ctx.today);
   const tf = extractFacts(n.text, n.title);
   const past = ctx.bidResults.filter((b) => b.kind === n.kind && b.bidders !== null);
   const proj = ctx.projects.find((p) => p.noticeId === n.id);
@@ -233,7 +236,7 @@ export function applyFilters(all: NoticeFacts[], f: NoticeFilter, company?: Comp
       (!f.text.trim() || has(`${n.title} ${n.bidNo}`, f.text)) &&
       (!f.platforms.length || f.platforms.includes(x.platform)) &&
       (!f.org.trim() || has(`${n.org} ${n.demandOrg ?? ""}`, f.org)) &&
-      (!f.joinRegions.length || gate("참가지역", x.joinRegion, () => x.joinRegion === null || f.joinRegions.includes(x.joinRegion!))) &&
+      (!f.joinRegions.length || x.joinRegion === null /* 지역 제한 없음 = 어디서나 참가 가능 */ || gate("참가지역", x.joinRegion, () => f.joinRegions.includes(x.joinRegion!))) &&
       (!f.workRegions.length || gate("수행지역", x.workRegion, () => f.workRegions.includes(x.workRegion!))) &&
       (!f.kinds.length || f.kinds.includes(n.kind)) &&
       (!f.ownLicenseOnly || gate("면허", n.req.licenses.length ? true : null, () => x.checks.find((c) => c.key === "licenses")!.status !== "불충족")) &&

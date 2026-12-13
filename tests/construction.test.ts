@@ -44,7 +44,8 @@ describe("공사 원가계산 검산", () => {
   it("투찰액(부가세 포함)으로 예상 이익·이익률·손익분기를 계산한다", () => {
     const r = calcConstruction(base());
     expect(r.ownCost).toBe(49903);
-    expect(r.bid).toEqual({ amount: 55000, supply: 50000, profit: 97, profitRate: 0.00194, breakEven: 54894 });
+    // 손익분기 = 이익 ≥ 0 인 최소 투찰액. 54,893 → 공급가 round(54,893/1.1)=49,903 = 실행원가(이익 0). v1.0 의 54,894 는 1원 높았다
+    expect(r.bid).toEqual({ amount: 55000, supply: 50000, profit: 97, profitRate: 0.00194, breakEven: 54893 });
   });
 
   it("투찰액을 바꾸면 이익이 즉시 바뀐다", () => {

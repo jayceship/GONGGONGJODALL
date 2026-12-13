@@ -27,7 +27,7 @@ const NAV: { page: Page; label: string; match: Page[]; action: ActionKey }[] = [
 
 export function App() {
   const app = useApp();
-  const { db, mode, route, nav, undo, redo, canUndo, canRedo, savedAt, update, toast, today, user, setUser, openWindow } = app;
+  const { db, mode, route, nav, undo, redo, canUndo, canRedo, savedAt, saveError, retrySave, update, toast, today, user, setUser, openWindow } = app;
   const sc = user.shortcuts;
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -105,7 +105,9 @@ export function App() {
         <button className="btn sm" onClick={() => openWindow(route)} title={`현재 화면을 새 창으로 (${sc.newWindow})`}>새 창</button>
         <button className="btn sm" onClick={undo} disabled={!canUndo} title={sc.undo}>되돌리기</button>
         <button className="btn sm" onClick={redo} disabled={!canRedo} title={sc.redo}>다시 적용</button>
-        <span className="saved" aria-live="polite">{savedAt ? `저장됨 ${savedAt}` : "자동 저장"}</span>
+        {saveError
+          ? <span className="saved bad" role="alert">저장 실패 <button className="btn sm danger" onClick={() => void retrySave().then((ok) => ok && toast("저장했습니다."))}>다시 저장</button></span>
+          : <span className="saved" aria-live="polite">{savedAt ? `저장됨 ${savedAt}` : "자동 저장"}</span>}
       </header>
       <main className="main" id="main">
         {route.page === "notices" && <NoticesPage query={query} />}

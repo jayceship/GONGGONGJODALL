@@ -26,6 +26,7 @@ export function demoCompany(): Company {
     name: "가람종합건설(가상)",
     bizNo: "000-00-00000",
     region: "경상북도 구미시",
+    regionSince: "2015-03-02", // 가상 본점 등기일(지역 유지기간 판정용)
     licenses: [
       { name: "실내건축공사업", regNo: "가상-실내-0001", validUntil: "2028-12-31" },
       { name: "기계설비공사업", regNo: "가상-기계-0002", validUntil: "2027-06-30" },
