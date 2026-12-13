@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"BIDORA 기본 권한: 앱 명령, 새 창 열기, 나라장터 공식 API(apis.data.go.kr) GET 만 허용","local":true,"windows":["main","w-*"],"permissions":["core:default","core:webview:allow-create-webview-window",{"identifier":"http:default","allow":[{"url":"https://apis.data.go.kr/*"}]}]}}
