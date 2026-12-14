@@ -6,3 +6,4 @@ src-tauri/target
 .impeccable/
 *.log
 review-package/
+src-tauri/target-alt
