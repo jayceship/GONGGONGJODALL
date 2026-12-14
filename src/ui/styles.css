@@ -269,3 +269,21 @@ kbd.bad { border-color: var(--bad); color: var(--bad); }
 .remedy ol { margin: 4px 0 0 18px; padding: 0; font-size: 12px; line-height: 1.6; }
 .gsearch { min-width: 320px; }
 .saved.bad { color: var(--bad, #b42318); font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
+
+/* ---------- 테스터 입장 비밀번호 ---------- */
+.gate { height: 100%; display: grid; place-items: center; background: var(--navy); }
+.gate-box { width: 300px; background: var(--paper); border-radius: 6px; padding: 26px 26px 22px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 32px rgba(5, 12, 28, 0.35); }
+.gate-brand { font-weight: 700; font-size: 13px; letter-spacing: 0.04em; color: var(--navy); display: flex; justify-content: space-between; align-items: baseline; }
+.gate-brand span { font-weight: 400; font-size: 11px; letter-spacing: 0; color: var(--ink-3); }
+.gate-box h1 { font-size: 20px; margin: 6px 0 4px; }
+.gate-input { height: 36px; border: 1px solid var(--line); border-radius: var(--r); padding: 0 10px; font: 16px var(--num); letter-spacing: 0.2em; }
+.gate-input:focus { outline: 2px solid var(--cobalt); outline-offset: 0; border-color: var(--cobalt); }
+.gate-input[aria-invalid="true"] { border-color: var(--bad); }
+.gate-err { min-height: 18px; font-size: 12px; color: var(--bad); }
+.gate-btn { height: 34px; justify-content: center; }
+.gate-input::placeholder { letter-spacing: 0; font-family: var(--font); font-size: 13px; color: var(--ink-3); }
+.gate-dim { position: fixed; inset: 0; background: rgba(5, 12, 28, 0.55); display: grid; place-items: center; }
+.gate-alert { width: 280px; background: var(--paper); border-radius: 6px; padding: 20px 22px 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 32px rgba(5, 12, 28, 0.4); }
+.gate-alert h2 { color: var(--bad); font-size: 14px; }
+.gate-alert p { font-size: 15px; font-weight: 700; color: var(--ink); }
+.gate-alert .btn { align-self: flex-end; min-width: 72px; justify-content: center; }

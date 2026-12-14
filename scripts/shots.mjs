@@ -8,6 +8,7 @@ const out = process.argv[3] ?? "docs/screens";
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 const errors = [];
+const shot0 = async (page, path) => { await page.waitForTimeout(150); await page.screenshot({ path }); };
 
 for (const [w, h] of [[1366, 768], [1920, 1080]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, locale: "ko-KR" });
@@ -15,6 +16,17 @@ for (const [w, h] of [[1366, 768], [1920, 1080]]) {
   page.on("console", (m) => { if (m.type() === "error") errors.push(`${w}: ${m.text()}`); });
   page.on("pageerror", (e) => errors.push(`${w}: ${e.message}`));
   await page.goto(url);
+  // 테스터 입장 비밀번호: 틀린 값은 거절, 1004는 통과(같은 탭 새로고침에선 다시 묻지 않음)
+  await page.waitForSelector(".gate-input");
+  await shot0(page, `${out}/${w}-00-gate.png`);
+  await page.fill(".gate-input", "1234");
+  await page.keyboard.press("Enter");
+  if (!(await page.locator(".gate-alert").innerText()).includes("틀리셨네연 아령히가세영")) throw new Error("틀린 비밀번호 경고창이 안 뜸");
+  await shot0(page, `${out}/${w}-00b-gate-wrong.png`);
+  await page.locator(".gate-alert button").click();
+  await page.fill(".gate-input", "1004");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector(".rail");
   await page.evaluate(() => { localStorage.clear(); });
   await page.reload();
   await page.waitForSelector(".rail");
