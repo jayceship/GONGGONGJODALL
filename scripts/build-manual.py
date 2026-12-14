@@ -10,7 +10,7 @@ import markdown
 
 root = Path(__file__).resolve().parent.parent
 src = root / "docs" / "이거를 읽어보세영.md"
-out = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "release" / "이거를 읽어보세영.html"
+out = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "release" / "BIDORA_manual_v1.2.1.html"
 
 body = markdown.markdown(src.read_text(encoding="utf-8"), extensions=["tables", "fenced_code"])
 
